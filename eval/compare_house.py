@@ -5,6 +5,8 @@ python eval/compare_house.py --candidate <house.json> --reference <house.json> [
 - 두 집 원본을 각각 fpgen.generate로 생성해 장부(rows)를 비교한다. 생성기는 FPGEN_PATH 환경변수가
   가리키는 폴더, 없으면 이 파일 기준 ../generator에서 찾는다.
 - 면적은 다시 계산하지 않는다. 예외는 방 짝짓기에 쓰는 방 영역 겹침(직사각형 교집합 넓이)뿐이다.
+- 방별 비교는 묶음으로 한다: 같은 층에서 겹침 ÷ 작은 방 넓이 ≥ 0.5인 방끼리 이어 묶고 묶음의 합을 비교한다.
+  한쪽이 방을 더 잘게 나눠도(붙박이장, 식당·주방 등) 같은 공간끼리 비교된다.
 - 좌표 맞춤: 방 영역을 각자의 coords로 m로 바꾼다. 원점 차이는 전 층 방 영역 경계 상자의 최소 모서리를
   맞춰 보정한다(후보 + 이동량 = 정답 좌표). --offset dx,dz(m)를 주면 그 값을 쓴다.
 - 종료 코드: 0 통과, 2 기준 미달, 1 오류(파일 없음, 생성 실패 등).
@@ -87,23 +89,35 @@ def _overlap(a, b, dx, dz):
 
 
 def _match(cand, ref, dx, dz):
-    """같은 층에서 겹침 ÷ 작은 방 넓이 ≥ 0.5인 쌍을 겹친 넓이가 큰 순서로 1:1 짝짓는다."""
-    pairs = []
+    """같은 층에서 겹침 ÷ 작은 방 넓이 ≥ 0.5인 방끼리 이어 묶는다(여러 방 ↔ 여러 방).
+
+    한쪽이 방을 더 잘게 나눠도(붙박이장, 식당·주방, 린넨장 등) 묶음의 합으로 비교하려는 것이다.
+    돌려주는 값: [(후보 ID 목록, 정답 ID 목록, 묶음 안에서 가장 작은 겹침 비율)]. 짝이 없는 방은 빠진다."""
+    parent = {}
+
+    def find(k):
+        while parent.setdefault(k, k) != k:
+            k = parent[k]
+        return k
+
+    edges = []
     for cid, c in cand.items():
         for rid, r in ref.items():
             if c['level'] == r['level']:
-                ov = _overlap(c['rects'], r['rects'], dx, dz)
-                ratio = ov / min(c['area'], r['area'])
+                ratio = _overlap(c['rects'], r['rects'], dx, dz) / min(c['area'], r['area'])
                 if ratio >= MATCH_RATIO:
-                    pairs.append((ov, ratio, cid, rid))
-    pairs.sort(key=lambda p: -p[0])
-    used_c, used_r, out = set(), set(), []
-    for ov, ratio, cid, rid in pairs:
-        if cid not in used_c and rid not in used_r:
-            used_c.add(cid)
-            used_r.add(rid)
-            out.append((cid, rid, ratio))
-    return out
+                    edges.append((cid, rid, ratio))
+                    parent[find(('c', cid))] = find(('r', rid))
+    groups = {}
+    for cid, rid, ratio in edges:
+        g = groups.setdefault(find(('r', rid)), [[], [], 1.0])
+        if cid not in g[0]:
+            g[0].append(cid)
+        if rid not in g[1]:
+            g[1].append(rid)
+        g[2] = min(g[2], ratio)
+    order_c, order_r = list(cand), list(ref)
+    return [(sorted(c, key=order_c.index), sorted(r, key=order_r.index), ratio) for c, r, ratio in groups.values()]
 
 
 def _openings(house):
@@ -147,22 +161,26 @@ def compare(cand_path, ref_path, offset=None):
         source = 'given'
     dx, dz = offset
     pairs = []
-    for cid, rid, ratio in _match(croom, rroom, dx, dz):
-        c, r = croom[cid], rroom[rid]
-        walls, ceil = _diff(c['walls'], r['walls']), _diff(c['ceil'], r['ceil'])
-        basis = 'walls' if r['walls'] > 0 else 'ceil'  # 욕실처럼 도장 벽이 0인 정답 방은 천장으로 판정
-        pairs.append({'level': r['level'], 'reference': rid, 'candidate': cid, 'name': r['name'],
+    for cids, rids, ratio in _match(croom, rroom, dx, dz):
+        ref_walls, ref_ceil = sum(rroom[i]['walls'] for i in rids), sum(rroom[i]['ceil'] for i in rids)
+        walls = _diff(sum(croom[i]['walls'] for i in cids), ref_walls)
+        ceil = _diff(sum(croom[i]['ceil'] for i in cids), ref_ceil)
+        basis = 'walls' if ref_walls > 0 else 'ceil'  # 욕실처럼 도장 벽이 0인 정답 방은 천장으로 판정
+        # reference·candidate는 묶음의 방 ID를 +로 이은 글자다(방이 하나면 그 ID 그대로).
+        pairs.append({'level': rroom[rids[0]]['level'], 'reference': '+'.join(rids), 'candidate': '+'.join(cids),
+                      'references': rids, 'candidates': cids, 'name': ' + '.join(rroom[i]['name'] for i in rids),
                       'overlap': round(ratio, 3), 'walls': walls, 'ceil': ceil, 'basis': basis,
                       'ok': _within(walls if basis == 'walls' else ceil, ROOM_TOL)})
-    pairs.sort(key=lambda p: (p['level'], list(rroom).index(p['reference'])))
-    matched_c, matched_r = {p['candidate'] for p in pairs}, {p['reference'] for p in pairs}
+    pairs.sort(key=lambda p: (p['level'], list(rroom).index(p['references'][0])))
+    matched_c = {i for p in pairs for i in p['candidates']}
+    matched_r = {i for p in pairs for i in p['references']}
     rooms = {'pairs': pairs,
              'unmatched_candidate': [{'level': c['level'], 'id': id, 'name': c['name']}
                                      for id, c in croom.items() if id not in matched_c],
              'unmatched_reference': [{'level': r['level'], 'id': id, 'name': r['name']}
                                      for id, r in rroom.items() if id not in matched_r]}
 
-    room_ok = sum(p['ok'] for p in pairs)
+    room_ok = sum(len(p['references']) for p in pairs if p['ok'])  # 맞은 묶음에 든 정답 방 수
     criteria = [
         _crit('walls_total', f'내벽 합계 ±{TOTAL_TOL:g}%', _within(totals['walls'], TOTAL_TOL),
               f'{totals["walls"]["pct"]}%'),
@@ -170,7 +188,8 @@ def compare(cand_path, ref_path, offset=None):
               f'{totals["ceil"]["pct"]}%'),
         _crit('rooms', f'정답 방의 {ROOM_SHARE:.0%} 이상이 방별 ±{ROOM_TOL:g}%',
               room_ok >= ROOM_SHARE * len(rroom) if rroom else None,
-              f'{room_ok}/{len(rroom)} 방 맞음 (짝 없는 정답 방 {len(rooms["unmatched_reference"])}개는 미달)'),
+              f'{room_ok}/{len(rroom)} 방 맞음 (묶음 {len(pairs)}개, '
+              f'짝 없는 정답 방 {len(rooms["unmatched_reference"])}개는 미달)'),
         _crit('windows', '창 개수 일치', cw == rw, f'후보 {cw}, 정답 {rw}'),
         _crit('doors', '문 개수 일치', cd == rd, f'후보 {cd}, 정답 {rd}'),
         _crit('clad_total', f'클래딩 합계 ±{CLAD_TOL:g}%',
@@ -226,14 +245,14 @@ def render(rep):
         out.append(f'  층 {row["level"]}: ' + ', '.join(f'{k} {v["candidate"]}/{v["reference"]}'
                                                      for k, v in row.items() if k != 'level'))
     rooms = rep['rooms']
-    out += ['', '[방 짝짓기] 도장 벽·천장 % 차이, * 판정에 쓴 값',
-            f'  {"층":<2} {"정답":<10} {"후보":<10} {"겹침":>5} {"도장벽%":>9} {"천장%":>9}  판정']
+    out += ['', '[방 묶음 비교] 겹치는 방끼리 묶어 합으로 비교. 도장 벽·천장 % 차이, * 판정에 쓴 값',
+            f'  {"층":<2} {"겹침":>5} {"도장벽%":>9} {"천장%":>9}  판정  정답 ← 후보']
     for p in rooms['pairs']:
         w = '비교 불가' if p['walls']['pct'] is None else f'{p["walls"]["pct"]:+.2f}'
         c = '비교 불가' if p['ceil']['pct'] is None else f'{p["ceil"]["pct"]:+.2f}'
         w, c = (w + '*', c) if p['basis'] == 'walls' else (w, c + '*')
-        out.append(f'  {p["level"]:<2} {p["reference"]:<10} {p["candidate"]:<10} {p["overlap"]:>5.2f} '
-                   f'{w:>9} {c:>9}  {"맞음" if p["ok"] else "미달"}')
+        out.append(f'  {p["level"]:<2} {p["overlap"]:>5.2f} {w:>9} {c:>9}  {"맞음" if p["ok"] else "미달"}  '
+                   f'{p["reference"]} ← {p["candidate"]}')
     for side, key in (('정답', 'unmatched_reference'), ('후보', 'unmatched_candidate')):
         items = rooms[key]
         out.append(f'  짝 없는 {side} 방: ' + (', '.join(f'{r["id"]}(층 {r["level"]})' for r in items) or '없음'))

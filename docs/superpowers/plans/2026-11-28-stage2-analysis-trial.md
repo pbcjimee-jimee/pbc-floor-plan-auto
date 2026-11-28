@@ -62,8 +62,8 @@ runner/
 - [x] **작업 A — 도면 도구.** 지시서: `docs/superpowers/plans/stage2/w1-drawing-tools.md`
 - [x] **작업 B — 검증 도구와 평가 스크립트.** 지시서: `docs/superpowers/plans/stage2/w2-validate-eval.md`
 - [x] **작업 C — 안내서, 루브릭, 실행기.** 지시서: `docs/superpowers/plans/stage2/w3-guide-runner.md`
-- [ ] **작업 D — 유료 실행 (사용자 확인 후).** API 키, `anthropic` SDK 설치 승인, 금액 상한을 확인받는다. 첫 1회로 비용·시간을 재고, 이후 3회 판정.
-- [ ] **작업 E — 보고서.** 정확도(평가 결과), 시간, 비용, 계속할지 판단을 `docs/stage2-report.md`에 쓴다.
+- [x] **작업 D — 유료 실행 (사용자 확인 후).** API 키, `anthropic` SDK 설치 승인, 금액 상한을 확인받는다. 첫 1회로 비용·시간을 재고, 이후 3회 판정.
+- [x] **작업 E — 보고서.** 정확도(평가 결과), 시간, 비용, 계속할지 판단을 `docs/stage2-report.md`에 쓴다.
 
 A·B·C는 서로 다른 파일만 맡아 동시에 진행한다. D·E는 A~C 결과를 검증한 뒤 한다.
 
@@ -98,3 +98,27 @@ A·B·C는 서로 다른 파일만 맡아 동시에 진행한다. D·E는 A~C �
 ```
 python -u runner/run_analysis.py --pdf "<도면 PDF 경로>" --out out/trial-1 --budget-usd 20 --env-file viewer/.env
 ```
+
+## 작업 D·E 1회차 결과 (2026-11-28)
+
+- 첫 유료 실행 완료: 세션 `sesn_01HgcYm25RxxgF1pPy4X9dzv`, 약 30분, $8.58(상한 $20), 채점 2회째 통과. 산출물은 `out/trial-1/`.
+- 내려받기 단계에서 실행기가 멈춰 고쳤다(입력 사본 건너뛰기, `--session-id`로 끝난 세션에서 받기). 실행기 시험 17개 통과.
+- 평가 판정은 기준 미달(6개 중 4개 통과). 미달 두 건의 원인과 같은 조건 비교는 `docs/stage2-report.md`에 있다.
+- 남은 것: 평가 스크립트의 방 묶음 짝짓기, 1층 렌더 벽 도장 여부(사용자 결정), 3회 판정 실행.
+
+실행 명령
+
+```
+python -u runner/run_analysis.py --pdf "<도면 PDF>" --out out/trial-N --budget-usd 20 --env-file viewer/.env
+python -u runner/run_analysis.py --session-id <세션 ID> --out out/trial-N --env-file viewer/.env   # 끝난 세션에서 받기만
+python eval/compare_house.py --candidate out/trial-N/house.json --reference houses/bellara/house.json
+```
+
+## 판정 실행 결과 (2026-11-28)
+
+- 사용자 결정: 1층 렌더 외벽(CW)은 도장에 넣는다. 평가용 정답은 `eval/reference/bellara-house.json`(Bellara 집 원본에서 1층 `extFinish`만 `clad`).
+- 평가 스크립트를 방 묶음 비교로 바꿨다(겹치는 방끼리 묶어 합으로 비교). 안내서 5.7절에 "도장이 함께 적힌 렌더는 `clad`" 규칙을 넣었다.
+- 판정 3회를 동시에 돌렸다(`out/judge-1`~`3`): 미달(클래딩 +6.1%), 통과, 통과 → **3회 중 2회 통과로 기준 충족.** 비용 $8.36 + $6.66 + $7.66 = $22.68, 각 25~31분.
+- 자세한 내용과 흔들린 곳의 원인은 `docs/stage2-report.md`.
+
+비교 명령의 정답 경로가 바뀌었다: `--reference eval/reference/bellara-house.json`

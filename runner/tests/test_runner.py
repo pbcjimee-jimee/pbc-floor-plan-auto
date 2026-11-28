@@ -93,13 +93,17 @@ class FakeClient:
 
     def __init__(self, events, outputs=None, list_cost='1234'):
         self.calls = {'upload': [], 'agents': [], 'environments': [], 'sessions': [], 'send': [], 'list': []}
+        self.past = []       # events.list가 돌려줄 지난 이벤트
+        self.inputs = []     # 세션 범위 목록에 섞여 나오는 입력 사본(내려받을 수 없음)
         self.outputs = outputs or {'house.json': b'{"format": 1}', 'review.json': b'{"items": []}',
                                    'log.md': '# 기록'.encode('utf-8'), 'sheets/page-01.png': b'png'}
         c = self.calls
         files = NS(
             upload=lambda file: c['upload'].append(file) or NS(id=f'file_{len(c["upload"])}'),
-            list=lambda **kw: c['list'].append(kw) or NS(data=[NS(id=f'out_{k}', filename=k, size_bytes=len(v))
-                                                               for k, v in self.outputs.items()]),
+            list=lambda **kw: c['list'].append(kw) or NS(data=[
+                NS(id=f'in_{k}', filename=k, size_bytes=1, downloadable=False) for k in self.inputs] + [
+                NS(id=f'out_{k}', filename=k, size_bytes=len(v), downloadable=True)
+                for k, v in self.outputs.items()]),
             download=lambda fid: FakeDownload(self.outputs[fid[4:]]),
         )
         sessions = NS(
@@ -110,7 +114,7 @@ class FakeClient:
             events=NS(
                 stream=lambda session_id: FakeStream(events),
                 send=lambda session_id, events: c['send'].append(events),
-                list=lambda session_id: NS(data=[]),
+                list=lambda session_id, **kw: NS(data=self.past),
             ),
         )
         self.beta = NS(
@@ -334,6 +338,38 @@ class KitTest(unittest.TestCase):
                '- 기본 1. Foo 는 2.\nFoo 예: 3\n## Foo 절\n지움\n## 다음\n남김\n')
         out, n = ra.redact(src, ['Foo'])
         self.assertEqual(out, '# T\n예시는 X이다.\n| a | b |\n|---|---|\n| k | v |\n\n- 기본 1.\n## 다음\n남김\n')
+
+
+class RecoverTest(unittest.TestCase):
+    """--session-id: 이미 돈 세션을 다시 돌리지 않고 기록과 산출물만 받는다."""
+
+    def test_session_id_downloads_outputs_without_starting_anything(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            client = FakeClient([])
+            client.inputs = ['plans.pdf', 'GUIDE.md']
+            client.past = [
+                tool('bash'), tool('bash', 'ask'), model_end(),
+                ev('span.outcome_evaluation_end', id=evid(), iteration=0, result='satisfied', explanation='ok',
+                   usage={'input_tokens': 100, 'output_tokens': 10}),
+                ev('session.status_idle', id=evid(), stop_reason=NS(type='end_turn')),
+            ]
+            out_dir = Path(tmp) / 'o'
+            code, out = run_main(['--session-id', 'sesn_old', '--out', str(out_dir)], client=client,
+                                 root=ROOT, state_file=Path(tmp) / 'state.json', sleep=lambda s: None)
+            self.assertEqual(code, 0, out)
+            c = client.calls
+            self.assertEqual((c['upload'], c['agents'], c['environments'], c['sessions'], c['send']), ([], [], [], [], []))
+            self.assertTrue((out_dir / 'house.json').is_file())
+            self.assertFalse((out_dir / 'plans.pdf').exists())
+            report = json.loads((out_dir / 'usage.json').read_text(encoding='utf-8'))
+            self.assertTrue(report['recovered_from_session'])
+            self.assertEqual((report['session_id'], report['status'], report['tool_calls'], report['denied_tool_calls']),
+                             ('sesn_old', 'satisfied', 2, 1))
+            self.assertEqual(report['list_cost_usd'], 12.34)
+            self.assertNotIn('plans.pdf', [f['name'] for f in report['files']])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class EnvFileTest(unittest.TestCase):

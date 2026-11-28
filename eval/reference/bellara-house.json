@@ -1,0 +1,1277 @@
+{
+  "format": 1,
+  "meta": {
+    "id": "bellara",
+    "title": "4 Bellara Avenue",
+    "locality": "North Narrabeen, NSW",
+    "job": {"ko": "주택 도장 견적", "en": "Residential paint takeoff"},
+    "issued": "14 Apr 2026",
+    "issue": "CC Issue 03",
+    "issueTag": "CC · ISSUE 03",
+    "issueShort": "CC 03",
+    "scaledOpenings": ["D5"],
+    "sheets": {
+      "plan": ["CC-10", "CC-11", "CC-12"],
+      "planAll": "CC-10–13",
+      "roof": "CC-13",
+      "elev": {"S": "CC-21", "N": "CC-22", "W": "CC-23", "E": "CC-24"},
+      "section": "CC-31–33",
+      "schedule": "CC-41"
+    },
+    "refs": {
+      "walls": "CC-10–12 / CC-31–33 / CC-41",
+      "doors": "CC-41",
+      "ceil": "CC-10–13 / CC-31–33",
+      "eaves": "CC-11–13 / CC-23"
+    },
+    "notes": {
+      "scope": [
+        {
+          "ko": "가라지·1층 외벽은 컬러 렌더, 2층 외벽은 도장 클래딩입니다. 이브스 하부를 도장하고 컬러본드 페이샤·거터는 제외합니다.",
+          "en": "Garage and ground walls have through-colour render. Upper cladding and eaves linings are painted. Colorbond fascia and gutters are excluded."
+        },
+        {
+          "ko": "욕실은 천장만 도장합니다. 실내 문짝은 양면, 스커팅·문틀은 벽과 같은 면의 쉐도우 라인으로 산정했습니다.",
+          "en": "Bathrooms have painted ceilings and tiled walls. Internal doors include both faces. Flush skirtings and jambs share the wall finish with a shadow joint."
+        }
+      ],
+      "levels": [
+        {
+          "ko": "가라지 외벽은 컬러 렌더와 남측 석재 마감으로 도장에서 제외합니다. 가라지 층 지붕 이브스는 도면에 없습니다.",
+          "en": "Garage render and south stone facing are excluded. There is no separate garage roof eave on the drawings."
+        },
+        {
+          "ko": "1층 컬러 렌더와 포치 유리 캐노피는 제외합니다. 저층 지붕의 노출 하부와 베란다 상부 라이닝은 이브스에 포함합니다.",
+          "en": "Ground-floor through-colour render and the glass canopy are excluded. Exposed low-roof linings over the verandah are included."
+        },
+        {
+          "ko": "2층 클래딩은 입면별 경사 벽에서 창호 개구부를 공제했습니다. 상부 지붕의 이브스와 덮인 발코니 하부 라이닝을 포함합니다.",
+          "en": "Upper cladding is measured up the raked elevations with openings deducted. High-roof eaves and covered balcony soffits are included."
+        }
+      ],
+      "basis": [
+        {
+          "ko": "CC-10–13 평면도 축선 6–1의 18.23m와 A–E의 12.35m를 기준으로 벽과 외곽선을 축척 판독했습니다. 개별 미기재 치수는 도면상 추정치이며 실제 시공 치수와 차이가 날 수 있습니다.",
+          "en": "Wall runs and footprints were scaled to the 18.23 m grid 6–1 and 12.35 m grid A–E on CC-10–13. Unlabelled dimensions are drawing-derived estimates and may differ from construction."
+        },
+        {
+          "ko": "CC-21–24와 CC-31–33으로 층 단차와 10° 경사 지붕을 확인했습니다. 천장 산정에는 가라지 2.60m, 1층 전면 2.95m·후면 3.05m, 2층 지붕 상면에서 0.25m 아래 경사 천장을 적용했습니다. 저층 지붕 경사는 입면 판독값 약 5.7°입니다.",
+          "en": "CC-21–24 and CC-31–33 establish split floor levels and a 10° high roof. Model clear heights are 2.60 m in the garage, 2.95/3.05 m at ground front/rear and a raked upper ceiling 0.25 m below roof top. The low roof slope is scaled at approximately 5.7°."
+        },
+        {
+          "ko": "벽은 노출 길이 × 평균 높이에서 실별 창호 면적을 공제합니다. 욕실 3실은 천장만 포함하고 2층 천창 3개(각 0.60 × 1.40m)와 계단 개방부는 천장에서 공제합니다. 이브스는 지붕의 노출 하부 투영면적에 경사계수를 곱했습니다.",
+          "en": "Walls use clear face length × mean height less openings. Only ceilings are included in the three bathrooms. Three 0.60 × 1.40 m skylights and stair voids are deducted from ceiling areas. Roof lining quantities use exposed projected area adjusted for pitch."
+        },
+        {
+          "ko": "CC-41 명목 창호 치수를 사용했습니다. D5 가라지 도어 4.80 × 2.50m는 남측 입면 판독값입니다. D4 현관문·D5·외부 스크린·다운파이프 마감은 미확정으로 도장 물량에서 제외했습니다.",
+          "en": "Openings follow CC-41 nominal dimensions. The D5 garage opening of 4.80 × 2.50 m is scaled from the south elevation. D4 entry, D5, exterior screens and downpipes have unconfirmed paint finishes and are excluded."
+        },
+        {
+          "ko": "쉐도우 라인 위치는 모형 표현용(스커팅 85mm)입니다. 아키트레이브와 돌출 몰딩은 없으며 같은 평면의 스커팅·문틀을 벽 도장면에 포함했습니다. 문짝 모서리, 깊은 리빌, 계단 하부 사면, 천창 측벽과 숨은 보강면은 현장에서 추가 측정하세요.",
+          "en": "Shadow joints are shown schematically with an 85 mm skirting line. Flush skirtings and jamb faces are included with wall faces. No architraves are scheduled. Door edges, deep reveals, sloping stair soffits, skylight shafts and concealed returns require site measurement."
+        },
+        {
+          "ko": "보행로·옹벽·계단·경사로는 도면에서 판독한 형상이며, 외부 바닥은 도장 합계에서 제외했습니다. 단가는 전체 도장 횟수를 반영한 직접 입력값이며 GST·비계·별도 부대비용은 소계에 포함되지 않습니다.",
+          "en": "Footpaths, retaining walls, steps and ramp are drawing-based geometry. Exterior paving is excluded. Enter a complete coating-system rate. GST, scaffolding and separately priced preliminaries are outside the subtotal."
+        }
+      ]
+    }
+  },
+  "coords": {
+    "unitsPerMetre": 46.77165,
+    "originX": 799.8,
+    "originZ": 293.0,
+    "baseRL": 6,
+    "facing": {"-z": "E", "+z": "W", "-x": "N", "+x": "S"}
+  },
+  "levels": [
+    {
+      "name": {"ko": "가라지", "en": "Garage"},
+      "extWall": 0.2,
+      "intWall": 0.09,
+      "extFinish": "render",
+      "extBase": {"drop": 0.1},
+      "extTop": null,
+      "planCut": 9.1,
+      "labelAt": [1501.37475, 844.90547, 6.95]
+    },
+    {
+      "name": {"ko": "1층", "en": "Ground"},
+      "extWall": 0.24,
+      "intWall": 0.09,
+      "extFinish": "clad",
+      "extBase": {"drop": 0.18},
+      "extTop": null,
+      "planCut": 13.5,
+      "labelAt": [1080.4299, 872.96846, 10.6]
+    },
+    {
+      "name": {"ko": "2층", "en": "Upper"},
+      "extWall": 0.1,
+      "intWall": 0.09,
+      "extFinish": "clad",
+      "extBase": {"dropBelow": [13, 0.38], "drop": 0.23, "clipToRoof": "lower"},
+      "extTop": {"followRoof": "upper", "drop": 0.19},
+      "planCut": 17.8,
+      "labelAt": [1075.75274, 812.16531, 14.9]
+    }
+  ],
+  "rooms": [
+    {
+      "level": 0,
+      "id": "garage",
+      "name": {"ko": "가라지", "en": "Garage"},
+      "tag": {"ko": "가라지", "en": "Garage"},
+      "tagAt": [1510, 722],
+      "rl": 6,
+      "rects": [[1361, 590, 1647, 842], [1361, 842, 1647, 866]],
+      "ceiling": {"rl": 8.6}
+    },
+    {
+      "level": 0,
+      "id": "st0",
+      "name": {"ko": "계단실 · 계단 하부 창고", "en": "Stair & under-stair store"},
+      "tag": {"ko": "계단실", "en": "Stair"},
+      "tagAt": [1334, 646],
+      "rl": 6,
+      "rects": [[1306, 590, 1361, 842]],
+      "ceiling": {"rl": 8.6}
+    },
+    {
+      "level": 1,
+      "id": "living",
+      "name": {"ko": "거실 · 다이닝 · 주방", "en": "Living, dining & kitchen"},
+      "tag": {"ko": "거실·주방", "en": "Living / kitchen"},
+      "tagAt": [953, 443],
+      "rl": 10,
+      "rects": [
+        [805, 298, 1091, 518],
+        [889, 518, 1091, 685],
+        [974, 685, 1107, 780],
+        [974, 780, 1077, 865],
+        [1091, 585, 1107, 685]
+      ],
+      "ceiling": {"rl": 13.05}
+    },
+    {
+      "level": 1,
+      "id": "study",
+      "name": {"ko": "서재 · 계단 하부 창고", "en": "Study & under-stair store"},
+      "tag": {"ko": "서재", "en": "Study"},
+      "tagAt": [1184, 490],
+      "rl": 9,
+      "rects": [[1091, 410, 1282, 516]],
+      "ceiling": {"rl": 11.95}
+    },
+    {
+      "level": 1,
+      "id": "entry",
+      "name": {"ko": "현관 · 복도 · 단차 계단", "en": "Entry, lobby & steps"},
+      "tag": {"ko": "현관", "en": "Entry"},
+      "tagAt": [1330, 547],
+      "rl": 9,
+      "rects": [[1091, 516, 1473, 585], [1282, 512, 1473, 516], [1255, 585, 1307, 682], [1362, 585, 1473, 613]],
+      "ceiling": {"rl": 11.95}
+    },
+    {
+      "level": 1,
+      "id": "bath1",
+      "name": {"ko": "1층 욕실", "en": "Ground bathroom"},
+      "tag": {"ko": "욕실", "en": "Bath"},
+      "tagAt": [1180, 638],
+      "rl": 9,
+      "rects": [[1107, 585, 1255, 682]],
+      "ceiling": {"rl": 11.95},
+      "wet": true
+    },
+    {
+      "level": 1,
+      "id": "laundry",
+      "name": {"ko": "세탁실", "en": "Laundry"},
+      "tag": {"ko": "세탁실", "en": "Laundry"},
+      "tagAt": [1150, 749],
+      "rl": 10,
+      "rects": [[1107, 682, 1223, 865], [1077, 780, 1107, 865]],
+      "ceiling": {"rl": 13.05},
+      "tileFloor": true
+    },
+    {
+      "level": 1,
+      "id": "bed1",
+      "name": {"ko": "침실 01 · 옷장", "en": "Bedroom 01 & robe"},
+      "tag": {"ko": "침실 01", "en": "Bed 01"},
+      "tagAt": [1345, 796],
+      "rl": 9,
+      "rects": [[1223, 682, 1307, 865], [1307, 727, 1429, 865]],
+      "ceiling": {"rl": 11.95}
+    },
+    {
+      "level": 1,
+      "id": "st1",
+      "name": {"ko": "가라지 연결 계단실", "en": "Basement stairwell"},
+      "rl": 9,
+      "rects": [[1307, 585, 1362, 727]],
+      "ceiling": {"rl": 11.95}
+    },
+    {
+      "level": 2,
+      "id": "master",
+      "name": {"ko": "안방", "en": "Main bedroom"},
+      "tag": {"ko": "안방", "en": "Main bed"},
+      "tagAt": [1014, 409],
+      "rl": 13.35,
+      "rects": [[933, 295, 1101, 516], [1101, 408, 1120, 516]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25}
+    },
+    {
+      "level": 2,
+      "id": "wir",
+      "name": {"ko": "드레스룸", "en": "Walk-in robe"},
+      "tag": {"ko": "드레스룸", "en": "WIR"},
+      "tagAt": [1077, 619],
+      "rl": 13.35,
+      "rects": [[1036, 516, 1120, 757]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25}
+    },
+    {
+      "level": 2,
+      "id": "hall2",
+      "name": {"ko": "2층 복도 · 계단실", "en": "Landing & stairwell"},
+      "tag": {"ko": "복도", "en": "Hall"},
+      "tagAt": [1252, 615],
+      "rl": 12.3,
+      "rects": [[1120, 408, 1285, 516], [1223, 516, 1285, 728], [1285, 671, 1308, 728]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25},
+      "zones": [{"when": {"xLt": 1169, "zGt": 466}, "rl": 13.35, "cutWalls": ["x"]}]
+    },
+    {
+      "level": 2,
+      "id": "bath2",
+      "name": {"ko": "2층 욕실", "en": "Upper bathroom"},
+      "tag": {"ko": "욕실", "en": "Bath"},
+      "tagAt": [1172, 594],
+      "rl": 12.3,
+      "rects": [[1120, 516, 1223, 686]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25},
+      "wet": true
+    },
+    {
+      "level": 2,
+      "id": "ens",
+      "name": {"ko": "안방 욕실", "en": "Ensuite"},
+      "tag": {"ko": "안방 욕실", "en": "Ensuite"},
+      "tagAt": [1170, 798],
+      "rl": 13.35,
+      "rects": [[1120, 686, 1223, 869], [1099, 757, 1120, 869]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25},
+      "wet": true
+    },
+    {
+      "level": 2,
+      "id": "bed2",
+      "name": {"ko": "침실 02 · 옷장", "en": "Bedroom 02 & robe"},
+      "tag": {"ko": "침실 02", "en": "Bed 02"},
+      "tagAt": [1340, 800],
+      "rl": 12.3,
+      "rects": [[1223, 728, 1446, 869], [1308, 697, 1446, 728]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25}
+    },
+    {
+      "level": 2,
+      "id": "bed3",
+      "name": {"ko": "침실 03 · 옷장", "en": "Bedroom 03 & robe"},
+      "tag": {"ko": "침실 03", "en": "Bed 03"},
+      "tagAt": [1385, 595],
+      "rl": 12.3,
+      "rects": [[1285, 510, 1487, 671], [1308, 671, 1446, 697]],
+      "ceiling": {"followRoof": "upper", "drop": 0.25}
+    }
+  ],
+  "openPairs": [["living", "entry"], ["entry", "st1"], ["master", "wir"]],
+  "openings": [
+    {
+      "level": 1,
+      "id": "W101",
+      "axis": "x",
+      "p": 512,
+      "c": 1320,
+      "w": 0.73,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W102",
+      "axis": "z",
+      "p": 1282,
+      "c": 438,
+      "w": 0.73,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W103",
+      "axis": "x",
+      "p": 410,
+      "c": 1255,
+      "w": 0.73,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W104",
+      "axis": "z",
+      "p": 1091,
+      "c": 360,
+      "w": 1.21,
+      "h": 1.7,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W105",
+      "axis": "z",
+      "p": 805,
+      "c": 408,
+      "w": 3.97,
+      "h": 2.7,
+      "sill": 0,
+      "panes": 4,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W106",
+      "axis": "z",
+      "p": 889,
+      "c": 593,
+      "w": 3.01,
+      "h": 2.7,
+      "sill": 0,
+      "panes": 3,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W107",
+      "axis": "x",
+      "p": 685,
+      "c": 931,
+      "w": 1.45,
+      "h": 2.3,
+      "sill": 0,
+      "panes": 1,
+      "style": "fixed",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W108",
+      "axis": "z",
+      "p": 974,
+      "c": 778,
+      "w": 3.13,
+      "h": 1.5,
+      "sill": 0.9,
+      "panes": 4,
+      "style": "fold",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W109",
+      "axis": "x",
+      "p": 865,
+      "c": 1040,
+      "w": 1.21,
+      "h": 0.6,
+      "sill": 0.9,
+      "panes": 2,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W110",
+      "axis": "x",
+      "p": 865,
+      "c": 1154,
+      "w": 0.97,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "swing",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W111",
+      "axis": "x",
+      "p": 865,
+      "c": 1279,
+      "w": 0.85,
+      "h": 2.4,
+      "sill": 0,
+      "panes": 1,
+      "style": "low",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W112",
+      "axis": "z",
+      "p": 1429,
+      "c": 797,
+      "w": 2.05,
+      "h": 2.7,
+      "sill": 0,
+      "panes": 2,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 1,
+      "id": "W113",
+      "axis": "z",
+      "p": 1362,
+      "c": 669,
+      "w": 1.69,
+      "h": 2.7,
+      "sill": 0,
+      "panes": 2,
+      "style": "fixed",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W201",
+      "axis": "x",
+      "p": 510,
+      "c": 1320,
+      "w": 0.73,
+      "h": 2.4,
+      "sill": 0,
+      "panes": 1,
+      "style": "low",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W202",
+      "axis": "z",
+      "p": 1285,
+      "c": 438,
+      "w": 0.73,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W203",
+      "axis": "x",
+      "p": 408,
+      "c": 1255,
+      "w": 0.73,
+      "h": 2.4,
+      "sill": 0,
+      "panes": 1,
+      "style": "low",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W204",
+      "axis": "z",
+      "p": 1101,
+      "c": 360,
+      "w": 1.21,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W205",
+      "axis": "z",
+      "p": 933,
+      "c": 436,
+      "w": 2.8,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 3,
+      "style": "awn",
+      "kind": "window",
+      "mullionAt": [0.78, 2.02]
+    },
+    {
+      "level": 2,
+      "id": "W206",
+      "axis": "x",
+      "p": 516,
+      "c": 998,
+      "w": 1.2,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W207",
+      "axis": "x",
+      "p": 757,
+      "c": 1077,
+      "w": 0.4,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W208",
+      "axis": "z",
+      "p": 1099,
+      "c": 796,
+      "w": 1.6,
+      "h": 0.6,
+      "sill": 1.8,
+      "panes": 2,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W209",
+      "axis": "x",
+      "p": 869,
+      "c": 1176,
+      "w": 0.4,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W210",
+      "axis": "x",
+      "p": 869,
+      "c": 1279,
+      "w": 0.85,
+      "h": 2.4,
+      "sill": 0,
+      "panes": 1,
+      "style": "low",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W211",
+      "axis": "z",
+      "p": 1446,
+      "c": 785,
+      "w": 2.2,
+      "h": 2.4,
+      "sill": 0,
+      "panes": 2,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W212",
+      "axis": "z",
+      "p": 1487,
+      "c": 635,
+      "w": 0.9,
+      "h": 2.4,
+      "sill": 0,
+      "panes": 1,
+      "style": "swing",
+      "kind": "window"
+    },
+    {
+      "level": 2,
+      "id": "W213",
+      "axis": "z",
+      "p": 1487,
+      "c": 543,
+      "w": 1.21,
+      "h": 1.4,
+      "sill": 1,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 0,
+      "id": "D1-1",
+      "axis": "z",
+      "p": 1361,
+      "c": 817,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 1,
+      "id": "D1-2",
+      "axis": "x",
+      "p": 682,
+      "c": 1280,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 1,
+      "id": "D2-1",
+      "axis": "z",
+      "p": 1255,
+      "c": 658,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 1,
+      "id": "D2-2",
+      "axis": "z",
+      "p": 1077,
+      "c": 807,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 1,
+      "id": "D3-1",
+      "axis": "x",
+      "p": 516,
+      "c": 1224,
+      "w": 0.82,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door",
+      "swing": false
+    },
+    {
+      "level": 2,
+      "id": "D1-3",
+      "axis": "z",
+      "p": 1120,
+      "c": 492,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door",
+      "baseRL": 13.35
+    },
+    {
+      "level": 2,
+      "id": "D1-4",
+      "axis": "x",
+      "p": 728,
+      "c": 1248,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 2,
+      "id": "D1-5",
+      "axis": "z",
+      "p": 1285,
+      "c": 649,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 2,
+      "id": "D2-3",
+      "axis": "z",
+      "p": 1223,
+      "c": 585,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 2,
+      "id": "D2-4",
+      "axis": "z",
+      "p": 1120,
+      "c": 711,
+      "w": 0.9,
+      "h": 2.1,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 1,
+      "id": "D4",
+      "axis": "z",
+      "p": 1473,
+      "c": 550,
+      "w": 1.21,
+      "h": 2.7,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "entryDoor"
+    },
+    {
+      "level": 0,
+      "id": "D5",
+      "axis": "z",
+      "p": 1647,
+      "c": 731,
+      "w": 4.8,
+      "h": 2.5,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "garageDoor"
+    }
+  ],
+  "roofs": [
+    {
+      "id": "lower",
+      "level": 1,
+      "rects": [
+        [771, 265, 933, 710],
+        [933, 516, 1036, 710],
+        [930, 710, 1036, 899],
+        [1036, 757, 1099, 899],
+        [933, 265, 1101, 295],
+        [933, 516, 1036, 546],
+        [1036, 757, 1120, 787],
+        [1099, 869, 1120, 899]
+      ],
+      "rlAt": [771, 13.24],
+      "slope": 0.1,
+      "fall": "-x",
+      "soffitDrop": 0.18
+    },
+    {
+      "id": "upper",
+      "level": 2,
+      "rects": [[903, 265, 1132, 546], [1006, 377, 1315, 787], [1069, 478, 1553, 899]],
+      "rlAt": [903, 17.5],
+      "pitchDeg": 10,
+      "fall": "+x",
+      "soffitDrop": 0.18
+    }
+  ],
+  "voids": {
+    "ceiling": [[[1306, 605, 1361, 767]], [[1091, 410, 1233, 465]], []],
+    "floor": [[], [[1307, 585, 1362, 727]], [[1120, 410, 1232, 516]]]
+  },
+  "skylights": [
+    {"roof": "upper", "rect": [1159, 566, 1187.06, 631.48]},
+    {"roof": "upper", "rect": [1239, 606, 1267.06, 671.48]},
+    {"roof": "upper", "rect": [1161, 734, 1189.06, 799.48]}
+  ],
+  "gridCuts": [[1169, 466, 1170, 468]],
+  "labels": {
+    "eaves": {"ko": "이브스 하부", "en": "Eaves lining"},
+    "balsoff": {"ko": "발코니 처마 하부", "en": "Covered balcony soffit"},
+    "verandah": {"ko": "베란다 · 외부 계단참", "en": "Verandah & landing"},
+    "porch": {"ko": "현관 계단 · 포치", "en": "Front steps & porch"},
+    "terrace": {"ko": "전면 테라스", "en": "Front terrace"},
+    "balcony": {"ko": "발코니", "en": "Balcony"},
+    "canopy": {"ko": "유리 캐노피", "en": "Glass canopy"},
+    "roof": {"ko": "금속 지붕", "en": "Metal roofing"},
+    "fascia": {"ko": "컬러본드 페이샤 · 거터", "en": "Colorbond fascia & gutter"},
+    "drive": {"ko": "드라이브웨이 · 차량 경사로", "en": "Driveway & ramp"},
+    "path": {"ko": "보행로 · 옹벽", "en": "Footpath & retaining wall"},
+    "site": {"ko": "대지", "en": "Site"},
+    "drain": {"ko": "다운파이프 · 마감 확인", "en": "Downpipe · finish to verify"}
+  },
+  "extras": [
+    {
+      "op": "steps",
+      "level": 0,
+      "obj": "st0",
+      "from": [1311, 801],
+      "to": [1358, 613],
+      "rl": [6, 9],
+      "count": 17,
+      "axis": "z"
+    },
+    {
+      "op": "steps",
+      "level": 1,
+      "obj": "entry",
+      "from": [1141, 518],
+      "to": [1090, 583],
+      "rl": [9, 10],
+      "count": 6,
+      "axis": "x"
+    },
+    {
+      "op": "steps",
+      "level": 1,
+      "obj": "study",
+      "from": [1094, 411],
+      "to": [1228, 462],
+      "rl": [10, 11.65],
+      "count": 10,
+      "axis": "x"
+    },
+    {
+      "op": "box",
+      "level": 1,
+      "mat": "steps",
+      "obj": "study",
+      "rect": [1228, 411, 1280, 514],
+      "rl": [11.5, 11.65]
+    },
+    {
+      "op": "steps",
+      "level": 2,
+      "obj": "hall2",
+      "from": [1228, 466],
+      "to": [1165, 514],
+      "rl": [12.3, 13.35],
+      "count": 6,
+      "axis": "x"
+    },
+    {
+      "op": "steps",
+      "level": 1,
+      "obj": "study",
+      "from": [1228, 462],
+      "to": [1275, 513],
+      "rl": [11.65, 12.3],
+      "count": 4,
+      "axis": "z"
+    },
+    {
+      "op": "box",
+      "level": 1,
+      "mat": "paving",
+      "obj": "terrace",
+      "rect": [1429, 624, 1652, 868],
+      "rl": [8.64, 8.85]
+    },
+    {
+      "op": "box",
+      "level": 1,
+      "mat": "paving",
+      "obj": "terrace",
+      "rect": [1363, 621, 1429, 726],
+      "rl": [8.64, 8.85]
+    },
+    {
+      "op": "box",
+      "level": 1,
+      "mat": "paving",
+      "obj": "porch",
+      "rect": [1475, 512, 1566, 585],
+      "rl": [8.65, 8.85]
+    },
+    {
+      "op": "steps",
+      "level": 1,
+      "obj": "porch",
+      "from": [1671, 511],
+      "to": [1566, 585],
+      "rl": [7.1, 8.85],
+      "count": 10,
+      "axis": "x"
+    },
+    {
+      "op": "box",
+      "level": 1,
+      "mat": "paving",
+      "obj": "verandah",
+      "rect": [1078, 872, 1181, 922],
+      "rl": [9.65, 9.85]
+    },
+    {
+      "op": "steps",
+      "level": 1,
+      "obj": "verandah",
+      "from": [1063, 993],
+      "to": [1132, 922],
+      "rl": [8.1, 9.85],
+      "count": 10,
+      "axis": "z"
+    },
+    {
+      "op": "poly",
+      "level": 1,
+      "mat": "paving",
+      "obj": "verandah",
+      "pts": [
+        [689, 246],
+        [941, 246],
+        [941, 292],
+        [799, 292],
+        [799, 523],
+        [884, 523],
+        [884, 691],
+        [968, 691],
+        [968, 871],
+        [863, 871],
+        [594, 415]
+      ],
+      "rl": 9.85
+    },
+    {
+      "op": "box",
+      "level": 2,
+      "mat": "paving",
+      "obj": "balcony",
+      "rect": [1446, 671, 1538, 869],
+      "rl": [11.95, 12.15],
+      "balconyCover": true
+    },
+    {
+      "op": "box",
+      "level": 2,
+      "mat": "paving",
+      "obj": "balcony",
+      "rect": [1487, 598, 1538, 671],
+      "rl": [11.95, 12.15]
+    },
+    {"op": "canopy", "level": 1, "obj": "canopy", "rect": [1487, 510, 1538, 598], "rl": [11.97, 12.015]},
+    {
+      "op": "rail",
+      "level": 2,
+      "obj": "balcony",
+      "from": [1538, 598],
+      "to": [1538, 868],
+      "rl": 12.15,
+      "post": 0.6
+    },
+    {
+      "op": "rail",
+      "level": 1,
+      "obj": "terrace",
+      "from": [1474, 623],
+      "to": [1646, 623],
+      "rl": 8.85,
+      "post": 0.6
+    },
+    {
+      "op": "rail",
+      "level": 1,
+      "obj": "porch",
+      "from": [1474, 585],
+      "to": [1565, 585],
+      "rl": 8.85,
+      "post": 0.6
+    },
+    {
+      "op": "battens",
+      "level": 1,
+      "obj": "terrace",
+      "from": [1435, 750],
+      "to": [1435, 846],
+      "rl": 8.85,
+      "h": 2.7,
+      "half": 1,
+      "spacing": 4
+    },
+    {
+      "op": "battens",
+      "level": 2,
+      "obj": "balcony",
+      "from": [1446, 869],
+      "to": [1538, 869],
+      "rl": 12.15,
+      "h": 2.65,
+      "half": 1,
+      "spacing": 4
+    },
+    {
+      "op": "battens",
+      "level": 1,
+      "obj": "terrace",
+      "from": [1430, 869],
+      "to": [1650, 869],
+      "rl": 8.85,
+      "h": 1.0,
+      "half": 1,
+      "spacing": 4
+    },
+    {
+      "op": "box",
+      "level": 1,
+      "mat": "masonry",
+      "obj": "terrace",
+      "rect": [1638, 623, 1652, 869],
+      "rl": [8.67, 9.85]
+    },
+    {
+      "op": "box",
+      "level": 0,
+      "mat": "masonry",
+      "obj": "garage",
+      "rect": [1649, 586, 1653, 618.74804],
+      "rl": [6, 8.7]
+    },
+    {
+      "op": "box",
+      "level": 0,
+      "mat": "masonry",
+      "obj": "garage",
+      "rect": [1649, 843.25196, 1653, 869],
+      "rl": [6, 8.7]
+    },
+    {
+      "op": "box",
+      "level": 0,
+      "mat": "masonry",
+      "obj": "garage",
+      "rect": [1649, 586, 1653, 869],
+      "rl": [8.5, 8.74]
+    },
+    {
+      "op": "poly",
+      "level": 0,
+      "group": "site",
+      "mat": "drive",
+      "obj": "drive",
+      "pts": [[1652, 586], [1980, 586], [2098, 599], [2168, 642], [2223, 691], [2289, 706], [2327, 869], [1652, 869]],
+      "rl": "ramp"
+    },
+    {
+      "op": "poly",
+      "level": 0,
+      "group": "site",
+      "mat": "path",
+      "obj": "path",
+      "pts": [[1671, 506], [2019, 506], [2019, 586], [1671, 586]],
+      "rl": 7.1
+    },
+    {
+      "op": "joints",
+      "level": 0,
+      "group": "site",
+      "mat": "joint",
+      "obj": "path",
+      "axis": "x",
+      "range": [1700, 2019, 53],
+      "span": [506, 586],
+      "rl": 7.106
+    },
+    {
+      "op": "side",
+      "level": 0,
+      "group": "site",
+      "mat": "retaining",
+      "obj": "path",
+      "from": [1671, 585],
+      "to": [2019, 585],
+      "rl": [6.0, 7.1],
+      "rl2": [5.8, 7.1]
+    },
+    {
+      "op": "side",
+      "level": 0,
+      "group": "site",
+      "mat": "retaining",
+      "obj": "path",
+      "from": [2019, 585],
+      "to": [2098, 599],
+      "rl": [5.8, 7.1],
+      "rl2": [5.67, 6.65]
+    },
+    {
+      "op": "side",
+      "level": 0,
+      "group": "site",
+      "mat": "retaining",
+      "obj": "drive",
+      "from": [1653, 869],
+      "to": [1977, 869],
+      "rl": [5.87, 6.65],
+      "rl2": [5.66, 6.1]
+    },
+    {
+      "op": "plate",
+      "level": 0,
+      "group": "site",
+      "mat": "metal",
+      "obj": "drive",
+      "rect": [1975, 588, 1978, 868],
+      "rl": {"fn": "ramp", "add": 0.008}
+    },
+    {
+      "op": "plate",
+      "level": 0,
+      "group": "site",
+      "mat": "metal",
+      "obj": "drive",
+      "rect": [1655, 587, 1657, 868],
+      "rl": {"fn": "ramp", "add": 0.008}
+    },
+    {
+      "op": "side",
+      "level": 1,
+      "group": "body",
+      "mat": "retaining",
+      "obj": "verandah",
+      "from": [863, 871],
+      "to": [594, 415],
+      "rl": [9.67, 10.34]
+    },
+    {
+      "op": "side",
+      "level": 1,
+      "group": "body",
+      "mat": "retaining",
+      "obj": "verandah",
+      "from": [594, 415],
+      "to": [689, 246],
+      "rl": [9.67, 10.34]
+    },
+    {
+      "op": "side",
+      "level": 1,
+      "group": "body",
+      "mat": "retaining",
+      "obj": "verandah",
+      "from": [689, 246],
+      "to": [941, 246],
+      "rl": [9.67, 10.34]
+    },
+    {
+      "op": "downpipe",
+      "level": 2,
+      "obj": "drain",
+      "at": [1129, 267],
+      "rl": 13.3,
+      "roof": "upper",
+      "half": 1.7
+    },
+    {
+      "op": "downpipe",
+      "level": 2,
+      "obj": "drain",
+      "at": [1312, 380],
+      "rl": 12.1,
+      "roof": "upper",
+      "half": 1.7
+    },
+    {
+      "op": "downpipe",
+      "level": 2,
+      "obj": "drain",
+      "at": [1550, 480],
+      "rl": 12.08,
+      "roof": "upper",
+      "half": 1.7
+    },
+    {"op": "downpipe", "level": 1, "obj": "drain", "at": [775, 268], "rl": 10, "roof": "lower", "half": 1.7},
+    {
+      "op": "stoneJoints",
+      "seed": 41,
+      "col": 0.34,
+      "row": 0.2,
+      "jitter": [0.28, 0.24],
+      "panels": [
+        {"level": 0, "obj": "garage", "x": 1653.2, "z": [586, 618.74804], "rl": [6, 8.7]},
+        {"level": 0, "obj": "garage", "x": 1653.2, "z": [843.25196, 869], "rl": [6, 8.7]},
+        {"level": 0, "obj": "garage", "x": 1653.2, "z": [586, 869], "rl": [8.5, 8.74]},
+        {"level": 1, "obj": "terrace", "x": 1652.2, "z": [623, 869], "rl": [8.85, 9.85]}
+      ]
+    }
+  ],
+  "site": {
+    "grade": {"rlAt": [799, 9.93], "fall": "+x", "perMetre": 0.215, "min": 5.25, "max": 10.05},
+    "ramp": {"rl": 6.0, "from": 1652, "segments": [[1976, 0.14], [2327, 0.56]]},
+    "land": [
+      [[444, 223], [673, 223], [592, 414], [854, 871], [831, 922]],
+      [
+        [673, 223],
+        [2215, 223],
+        [2290, 505],
+        [1480, 505],
+        [1293, 406],
+        [1102, 402],
+        [1097, 289],
+        [941, 289],
+        [941, 241],
+        [687, 241],
+        [592, 414]
+      ],
+      [[858, 874], [1652, 874], [2328, 874], [2354, 992], [833, 992]]
+    ],
+    "earth": {
+      "level": 0,
+      "xs": [594, 799, 933, 974, 1091, 1107, 1223, 1282, 1306, 1361, 1429, 1473, 1652],
+      "zs": [293, 410, 506, 585, 613, 682, 727, 842, 869],
+      "under": 1,
+      "clear": 0,
+      "xLt": 1652,
+      "also": [[1282, 510, 1652, 868]],
+      "cap": [{"when": {"xGt": 1091}, "rl": 8.65}, {"rl": 9.76}]
+    },
+    "foundation": {"level": 1}
+  },
+  "style": {
+    "roofRibUnits": 7,
+    "gutterHalfUnits": 2.8,
+    "skylightFrameUnits": 2,
+    "garageSlatUnits": 4,
+    "garageSlatOffsetUnits": 0.22
+  },
+  "rules": {"doors": "area", "entryDoor": false, "garageDoor": false, "downpipes": false}
+}

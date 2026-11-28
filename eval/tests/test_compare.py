@@ -108,22 +108,45 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(code, 2, text)
         self.assertIn('--offset 값', text)
 
-    def test_split_room_reports_unmatched(self):
+    def split_living(self, open_pair):
         h = load(SAMPLE)
         living = h['rooms'][0]
         living['rects'] = [[0, 100, 500, 400]]
         h['rooms'].insert(1, {**living, 'id': 'living_a', 'rects': [[0, 0, 500, 100]]})
         del h['rooms'][1]['tagAt']
-        rep = compare_house.compare(self.write(h), SAMPLE)
-        self.assertEqual([r['id'] for r in rep['rooms']['unmatched_candidate']], ['living_a'])
+        if open_pair:
+            h['openPairs'] = [['living', 'living_a']]
+        return compare_house.compare(self.write(h), SAMPLE)
+
+    def test_split_room_is_grouped_with_its_other_half(self):
+        rep = self.split_living(open_pair=False)
+        self.assertEqual(rep['rooms']['unmatched_candidate'], [])
         self.assertEqual(rep['rooms']['unmatched_reference'], [])
         pair = next(p for p in rep['rooms']['pairs'] if p['reference'] == 'living')
-        self.assertEqual(pair['candidate'], 'living')
+        self.assertEqual((pair['candidate'], pair['candidates']), ('living+living_a', ['living', 'living_a']))
+        self.assertGreater(pair['walls']['pct'], 0)  # 둘 사이에 생긴 벽만큼 늘어난다
+        self.assertLess(abs(pair['ceil']['pct']), 5)  # 사이 벽 두께만큼만 준다
         # 합계 기준은 짝짓기와 상관없이 합계 차이로 판정된다.
         for key, cat in (('walls_total', 'walls'), ('ceil_total', 'ceil')):
             pct = rep['totals'][cat]['pct']
             self.assertNotEqual(pct, 0)
             self.assertEqual(status(rep)[key], 'pass' if abs(pct) <= 3 else 'fail')
+
+    def test_split_room_with_open_pair_matches_the_whole_room(self):
+        # 트인 방 쌍으로 나눈 후보(벽 없음)는 묶음 합이 정답 방과 같아 방별 기준을 통과한다.
+        rep = self.split_living(open_pair=True)
+        pair = next(p for p in rep['rooms']['pairs'] if p['reference'] == 'living')
+        self.assertTrue(pair['ok'])
+        self.assertLess(abs(pair['walls']['pct']), 0.01)
+        self.assertEqual(status(rep)['rooms'], 'pass')
+        self.assertIn('3/3 방 맞음', next(c['detail'] for c in rep['criteria'] if c['key'] == 'rooms'))
+
+    def test_reference_is_bellara_with_ground_floor_render_painted(self):
+        # 평가용 정답 = Bellara 집 원본에서 1층 외벽만 도장(clad)으로 바꾼 것 (docs/reconciliation.md 7번 결정)
+        ref, house = load(ROOT / 'eval' / 'reference' / 'bellara-house.json'), load(BELLARA)
+        self.assertEqual((ref['levels'][1]['extFinish'], house['levels'][1]['extFinish']), ('clad', 'render'))
+        ref['levels'][1]['extFinish'] = 'render'
+        self.assertEqual(ref, house)
 
     def test_sample_self_compare_skips_cladding(self):
         code, text = self.cli(SAMPLE, SAMPLE)

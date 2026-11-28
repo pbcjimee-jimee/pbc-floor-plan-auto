@@ -326,8 +326,10 @@ def open_stream(client, sid):
     return q, stop
 
 
-def watch(client, sid, q, stop, deadline, now=time.monotonic, out=print):
-    """세션이 끝날 때까지 이벤트를 보며 한 줄씩 출력한다. 결과 dict를 돌려준다."""
+def watch(client, sid, q, stop, deadline, now=time.monotonic, out=print, live=True):
+    """세션이 끝날 때까지 이벤트를 보며 한 줄씩 출력한다. 결과 dict를 돌려준다.
+
+    live=False는 지난 이벤트를 다시 읽는 경우다: 세션에 아무것도 보내지 않는다."""
     start = now()
     res = dict(status=None, stop_reason=None, tool_calls=0, evaluations=[], errors=[], denied=0,
                tokens={'agent': {}, 'grader': {}})
@@ -345,14 +347,18 @@ def watch(client, sid, q, stop, deadline, now=time.monotonic, out=print):
         while True:
             left = deadline - now()
             if left <= 0:
-                out(f'{stamp()} 시간 상한을 넘었습니다. 에이전트를 멈춥니다(user.interrupt).')
-                client.beta.sessions.events.send(session_id=sid, events=[{'type': 'user.interrupt'}])
+                if live:
+                    out(f'{stamp()} 시간 상한을 넘었습니다. 에이전트를 멈춥니다(user.interrupt).')
+                    client.beta.sessions.events.send(session_id=sid, events=[{'type': 'user.interrupt'}])
                 res['status'] = 'timeout'
                 break
             try:
-                ev = q.get(timeout=min(left, 5))
+                ev = q.get(timeout=min(left, 5) if live else 0.01)
             except queue.Empty:
-                continue
+                if live:
+                    continue
+                res['status'] = 'timeout'  # 지난 이벤트에 끝이 없다: 세션이 아직 돌고 있다
+                break
             if isinstance(ev, _ReaderFailed):
                 res['errors'].append(f'이벤트 스트림 연결 실패: {ev.error}')
                 res['status'] = 'error'
@@ -362,11 +368,13 @@ def watch(client, sid, q, stop, deadline, now=time.monotonic, out=print):
                 res['tool_calls'] += 1
                 out(f'{stamp()} 도구 #{res["tool_calls"]} {g(ev, "name", "")}')
                 if g(ev, 'evaluated_permission') == 'ask':
+                    res['denied'] += 1
+                    if not live:
+                        continue
                     # 무인 실행: 판단이 필요한 호출은 거부한다(문서 권고)
                     client.beta.sessions.events.send(session_id=sid, events=[{
                         'type': 'user.tool_confirmation', 'tool_use_id': g(ev, 'id'), 'result': 'deny',
                         'deny_message': 'Unattended run: calls that need approval are denied. Use another way.'}])
-                    res['denied'] += 1
                     out(f'{stamp()}   확인이 필요한 호출이라 거부했습니다')
             elif t == 'span.model_request_end':
                 add_tokens('agent', g(ev, 'model_usage'))
@@ -424,7 +432,10 @@ def download_outputs(client, sid, out_dir, sleep=time.sleep, out=print):
         if files:
             break
     saved = []
-    for f in files:
+    # 세션 범위 목록에는 올린 입력의 사본도 들어 있다(downloadable=False). 에이전트가 쓴 파일만 받는다.
+    # 파일 이름은 폴더 없이 온다(sheets/page-01.png → page-01.png).
+    outputs = [f for f in files if g(f, 'downloadable') is not False]
+    for f in outputs:
         name = str(g(f, 'filename', '')).replace('\\', '/').lstrip('/')
         name = re.sub(r'^mnt/session/outputs/', '', name)
         dest = (out_dir / name).resolve()
@@ -432,9 +443,14 @@ def download_outputs(client, sid, out_dir, sleep=time.sleep, out=print):
             out(f'  건너뜀(이상한 파일 이름): {name!r}')
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        client.beta.files.download(g(f, 'id')).write_to_file(str(dest))
+        try:
+            client.beta.files.download(g(f, 'id')).write_to_file(str(dest))
+        except Exception as e:  # 파일 하나가 안 받아져도 나머지와 usage.json은 남긴다
+            out(f'  못 받음 {name}: {type(e).__name__} {str(e)[:200]}')
+            continue
         saved.append({'name': name, 'file_id': g(f, 'id'), 'size': g(f, 'size_bytes')})
         out(f'  받음 {name}')
+    out(f'  받은 파일 {len(saved)}개 (입력 사본 {len(files) - len(outputs)}개는 건너뜀)')
     return saved
 
 
@@ -447,33 +463,45 @@ def estimate_cost(tokens, seconds):
 
 
 def run(client, args, root, state_file, now=time.monotonic, sleep=time.sleep, out=print):
-    items, missing = collect_uploads(root, args.pdf)
-    if missing:
-        raise RunError('필요한 파일이 없습니다: ' + ', '.join(missing))
-    rubric = (Path(root) / config.RUBRIC_FILE).read_text(encoding='utf-8')
-    started = datetime.now(timezone.utc).isoformat(timespec='seconds')
     t0 = now()
-    out('== 에이전트·환경 ==')
-    agent_ref, env_id = ensure_agent_env(client, state_file, out)
-    out(f'== 파일 올리기 ({len(items)}개) ==')
-    resources = upload_all(client, items, out)
-    session = client.beta.sessions.create(**session_params(agent_ref, env_id, resources, args.budget_usd))
-    sid = g(session, 'id')
-    out(f'== 세션 {sid} ==\n  Console: {console_url(sid)}\n  (세션과 올린 파일은 지우지 않습니다)')
-    q, stop = open_stream(client, sid)
-    client.beta.sessions.events.send(session_id=sid, events=[outcome_event(rubric, args.max_iterations)])
-    out(f'  시작: user.define_outcome (반복 상한 {args.max_iterations}, 예산 ${args.budget_usd:.2f})')
-    res = watch(client, sid, q, stop, now() + args.max_minutes * 60, now, out)
+    if args.session_id:
+        # 이미 돈 세션: 다시 돌리지 않는다(과금 없음). 지난 이벤트로 기록을 다시 만들고 산출물만 받는다.
+        sid, agent_ref, env_id, resources, started = args.session_id, None, None, [], None
+        out(f'== 세션 {sid} (이미 돈 세션의 기록과 산출물만 받습니다) ==\n  Console: {console_url(sid)}')
+        q, stop = queue.Queue(), threading.Event()
+        for ev in items_of(client.beta.sessions.events.list(session_id=sid, order='asc')):
+            q.put(ev)
+        res = watch(client, sid, q, stop, now() + 3600, now, out=lambda *_: None, live=False)
+    else:
+        items, missing = collect_uploads(root, args.pdf)
+        if missing:
+            raise RunError('필요한 파일이 없습니다: ' + ', '.join(missing))
+        rubric = (Path(root) / config.RUBRIC_FILE).read_text(encoding='utf-8')
+        started = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        out('== 에이전트·환경 ==')
+        agent_ref, env_id = ensure_agent_env(client, state_file, out)
+        out(f'== 파일 올리기 ({len(items)}개) ==')
+        resources = upload_all(client, items, out)
+        session = client.beta.sessions.create(**session_params(agent_ref, env_id, resources, args.budget_usd))
+        sid = g(session, 'id')
+        out(f'== 세션 {sid} ==\n  Console: {console_url(sid)}\n  (세션과 올린 파일은 지우지 않습니다)')
+        q, stop = open_stream(client, sid)
+        client.beta.sessions.events.send(session_id=sid, events=[outcome_event(rubric, args.max_iterations)])
+        out(f'  시작: user.define_outcome (반복 상한 {args.max_iterations}, 예산 ${args.budget_usd:.2f})')
+        res = watch(client, sid, q, stop, now() + args.max_minutes * 60, now, out)
     status = classify(res)
     final = client.beta.sessions.retrieve(session_id=sid)
     usage = as_dict(g(final, 'usage')) or {}
+    stats = as_dict(g(final, 'stats')) or {}
     cost = g(usage, 'list_cost') or {}
     list_cost = int(cost['amount']) / 100 if g(cost, 'amount') not in (None, '') else None
     out('== 산출물 내려받기 ==')
     Path(args.out).mkdir(parents=True, exist_ok=True)
     saved = download_outputs(client, sid, args.out, sleep, out)
-    elapsed = round(now() - t0, 1)
+    # 이어 받기에서는 실행기가 잰 시간이 없으므로 세션이 알려 주는 시간을 쓴다
+    elapsed = round(g(stats, 'duration_seconds') or 0, 1) if args.session_id else round(now() - t0, 1)
     report = dict(
+        recovered_from_session=bool(args.session_id), session_stats=stats,
         session_id=sid, console_url=console_url(sid), agent=agent_ref, environment_id=env_id, model=config.MODEL,
         status=status, stop_reason=res['stop_reason'], session_status=res['status'],
         outcome={'final_result': res['evaluations'][-1]['result'] if res['evaluations'] else None,
@@ -502,7 +530,8 @@ def run(client, args, root, state_file, now=time.monotonic, sleep=time.sleep, ou
 
 def parse_args(argv):
     ap = argparse.ArgumentParser(description='도면 PDF를 Managed Agents 세션에서 분석해 house.json 등을 받는다.')
-    ap.add_argument('--pdf', required=True, help='도면 PDF 경로')
+    ap.add_argument('--pdf', help='도면 PDF 경로 (--session-id를 주면 필요 없다)')
+    ap.add_argument('--session-id', help='이미 돈 세션 ID. 다시 돌리지 않고 기록(usage.json)과 산출물만 받는다')
     ap.add_argument('--out', required=True, help='산출물을 받을 폴더')
     ap.add_argument('--budget-usd', type=float, default=config.DEFAULT_BUDGET_USD, help='세션 금액 상한(USD)')
     ap.add_argument('--max-iterations', type=int, default=config.DEFAULT_MAX_ITERATIONS, help='채점 반복 상한(1~20)')
@@ -510,6 +539,8 @@ def parse_args(argv):
     ap.add_argument('--env-file', help='API 키가 든 KEY=VALUE 파일(.env). 값은 출력하지 않는다')
     ap.add_argument('--dry-run', action='store_true', help='API를 부르지 않고 설정만 출력')
     args = ap.parse_args(argv)
+    if not args.pdf and not args.session_id:
+        ap.error('--pdf 또는 --session-id가 필요합니다')
     if args.budget_usd <= 0:
         ap.error('--budget-usd는 0보다 커야 합니다')
     if not 1 <= args.max_iterations <= 20:
@@ -522,7 +553,7 @@ def main(argv=None, root=None, client=None, state_file=None, now=time.monotonic,
         sys.stdout.reconfigure(errors='replace')
     args = parse_args(argv)
     root = Path(root or config.ROOT)
-    if not Path(args.pdf).is_file():
+    if not args.session_id and not Path(args.pdf).is_file():
         print(f'PDF 파일을 찾을 수 없습니다: {args.pdf}')
         return EXIT['input']
     if args.dry_run:
