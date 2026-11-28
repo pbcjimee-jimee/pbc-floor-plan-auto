@@ -1,7 +1,28 @@
+# ===== 환경 변수·비밀값 (커밋 금지) =====
 .env*
+!.env.example
+
+# ===== Node / Next.js =====
 node_modules/
+.next/
+coverage/
+*.tsbuildinfo
+.vercel/
+
+# ===== 빌드 산출물 =====
+/out/
+/public/viewer/
+
+# ===== 파이썬 =====
 __pycache__/
 *.py[cod]
-/.gstack/
-/out/
+
+# ===== 실행 상태 =====
 /runner/state.json
+
+# ===== Supabase CLI (로컬) =====
+supabase/.temp/
+supabase/.branches/
+
+# ===== 도구 =====
+.gstack/

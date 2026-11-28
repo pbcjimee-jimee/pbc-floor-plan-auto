@@ -1,0 +1,59 @@
+# CLAUDE.md — Floor Plan Auto
+
+도면 PDF에서 집의 3D 모델과 페인트 견적 수량을 만드는 사내 웹앱이다.
+설계: `docs/superpowers/specs/2026-11-27-floor-plan-auto-design.md`, 3단계 계획: `docs/superpowers/plans/2026-11-28-stage3-webapp-skeleton.md`.
+
+## 기술 구성
+
+- Next.js 16.4.3(App Router) · React 19.2.4 · TypeScript 5(strict) · Tailwind 4 · Zod 4 · Vitest 4 · ESLint 9
+- Supabase(`@supabase/ssr`, `@supabase/supabase-js`, `supabase` CLI). 로컬 Supabase는 Docker, API 포트 56421
+- 파이썬 생성기 서비스(`api/generate.py`, 표준 라이브러리)가 집 원본으로 표시 모델을 만든다. 수량 계산은 생성기 한 곳에서만 한다.
+- 화면은 `viewer/`를 `mount()` 모듈로 빌드해(`public/viewer/`) 그대로 쓴다.
+- Next 16은 이전 버전과 다르다. 코드를 쓰기 전에 `node_modules/next/dist/docs/`를 읽는다. `next lint`는 없고 `eslint`를 직접 쓴다.
+
+## 폴더
+
+| 폴더 | 내용 |
+|---|---|
+| `app/` | Next 화면. 토큰은 `app/styles/tokens.css` 한 곳(값은 `viewer/style.css`에서 옮김) |
+| `lib/`, `components/` | 서버 로직·컴포넌트(작업 2부터) |
+| `tests/` | Vitest 시험 |
+| `scripts/` | `dev.mjs`(생성기+Next 함께 실행), `test-py.mjs`(파이썬 시험 전부) |
+| `api/` | 파이썬 생성기 서비스와 시험 |
+| `viewer/` | 3D 뷰어(별도 `package.json`, three·esbuild) |
+| `generator/` | 파이썬 생성기 `fpgen`. `generator/legacy/`는 고치지 않는다 |
+| `agent-kit/`, `eval/`, `runner/` | 도면 분석 도구·판정·실행기 |
+| `houses/` | 집 원본과 기준 모델(Bellara 기준 파일은 고치지 않는다) |
+| `out/`, `public/viewer/` | 산출물(git 제외) |
+
+TS·ESLint·Vitest·Tailwind는 앱 폴더만 본다(`viewer/ generator/ agent-kit/ eval/ runner/ out/ houses/ docs/ api/ public/viewer/` 제외).
+
+## 실행·시험
+
+```
+npm install                 # npm 10(Node 22)에서 오류가 나면: npx npm@11 install
+npm --prefix viewer install # 뷰어 빌드 의존성
+cp .env.example .env.local  # 값 채우기
+npm run dev                 # 생성기 http://127.0.0.1:8787 + Next http://localhost:3210
+npm run typecheck
+npm run lint
+npm run test:run            # Vitest(RLS 통합 시험은 Supabase 주소·계정 값이 없으면 건너뛴다)
+npm run test:rls            # RLS 통합 시험만(.env.local의 Supabase 주소·공개 키와 DEV_STAFF_*·DEV_ADMIN_* 계정. service role 없이 돈다. 비활성 사용자 시험만 FPA_TEST_SERVICE_ROLE_KEY가 있을 때)
+npm run seed:dev            # 개발용 Supabase에 admin·staff 시험 계정. 원격이면 -- --allow-remote
+npm run register-house -- <house.json> [--confirmed] [--replace] [--estimate <estimate.json>]  # 집 등록(DEV_ADMIN_* 로그인, RLS). 같은 meta.id가 있으면 --replace로 고친다. --estimate와 --replace를 함께 쓰면 단가는 두고 옵션 항목(items)만 바꾼다
+npm run test:py             # 파이썬 시험 전부(generator·agent-kit·eval·runner·api)
+npm run build               # prebuild가 build:viewer를 먼저 돌린다
+npm run verify              # typecheck → lint → test:run → test:py → build(build:viewer 포함)
+```
+
+## 규칙
+
+- `any` 금지, Server Components 기본, 파일 이름 kebab-case, Server Action은 Zod 검증과 `{ok:true,data} | {ok:false,error}` 결과. 문서·주석은 한국어, 파일은 UTF-8.
+- 새 화면은 한국어/English를 모두 지원하고 WCAG 2.2 AA를 지킨다.
+- `.env*`는 커밋·출력하지 않는다. `viewer/.env`에는 API 키가 있으니 열거나 옮기지 않는다. service role 키는 서버 전용.
+- 콘솔이 cp949이므로 파이썬은 `PYTHONIOENCODING=utf-8`로 돌린다.
+
+## 사용자 승인이 필요한 일
+
+프로덕션 DB 적용, Vercel 환경변수·도메인 변경, 데이터 영구 삭제, push·배포, 새 의존성 추가.
+실제 Supabase·Vercel 프로젝트는 5단계 전까지 만들거나 건드리지 않는다.

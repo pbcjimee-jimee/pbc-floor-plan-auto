@@ -1,0 +1,50 @@
+/*
+ * Floor Plan Auto — 전역 스타일
+ * ---------------------------------------------------------------------------
+ * 색·글꼴·모서리·그림자는 styles/tokens.css 에서만 고친다.
+ * Tailwind는 앱 폴더(app, components, lib)만 훑는다. viewer/ 등 기존 도구 폴더는 보지 않는다.
+ */
+
+@import "tailwindcss" source(none);
+@import "./styles/tokens.css";
+
+@source "../app";
+@source "../components";
+@source "../lib";
+
+/* Tailwind 유틸리티가 디자인 토큰을 쓰게 연결한다. */
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-deep: var(--deep);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--orange);
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-display);
+  --font-mono: var(--mono);
+}
+
+/* 뷰어(viewer/style.css)의 기본값과 같게 맞춘다. */
+html {
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--page);
+  font-synthesis: none;
+}
+
+body {
+  margin: 0;
+  font-size: var(--text-base);
+  background: var(--page);
+}
+
+::selection {
+  background: var(--selection);
+}
+
+:where(button, a, select, input, textarea, summary):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}

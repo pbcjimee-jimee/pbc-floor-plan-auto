@@ -1,0 +1,61 @@
+/*
+ * Floor Plan Auto — 디자인 토큰 (단일 소스)
+ * ---------------------------------------------------------------------------
+ * 출처: viewer/style.css (Surface Ledger 모양). 새 화면이 뷰어와 같은 모양이 되도록
+ * 그 파일의 값을 그대로 옮겼다. 새 값을 만들지 말고 뷰어에서 가져온다.
+ * 이름이 겹치는 --page, --line, --deep, --muted, --orange는 뷰어와 같은 값이다.
+ */
+
+:root {
+  /* ── 배경 / 표면 ─────────────────────────────────────── */
+  --page: #f8f7f3;          /* :root 배경 */
+  --surface: #fdfdf9;       /* .board, .inspector 등 패널 */
+  --surface-mast: #fcfbf8;  /* .mast 머리글 */
+  --surface-white: #fff;    /* .share, .secondary, 입력칸 */
+  --surface-stage: #edf0e8; /* .stage 3D 영역 */
+  --surface-soft: #f3f4ed;  /* .elevs button */
+  --surface-segment: #eeefe9; /* .levels 묶음 */
+  --surface-aside: #e8eee2; /* .quote-aside */
+  --surface-selected: #f9eee4; /* .elevs button.on */
+
+  /* ── 텍스트 ──────────────────────────────────────────── */
+  --ink: #26372e;           /* :root 글자색 */
+  --deep: #293f34;          /* 강조 글자, .cta 배경 */
+  --deep-strong: #314a3a;   /* .modes button.on 배경(흰 글자) */
+  --muted: #56665a;         /* 보조 글자 */
+  --faint: #697568;         /* footer */
+  --on-deep: #fff;          /* 진한 배경 위 글자 */
+
+  /* ── 경계선 ──────────────────────────────────────────── */
+  --line: #d8dcd2;          /* 기본 구분선 */
+  --line-control: #c7cec1;  /* .share, .secondary 테두리 */
+  --line-input: #bfc9bb;    /* .quote-sheet input 테두리 */
+
+  /* ── 강조 / 상태 ─────────────────────────────────────── */
+  --orange: #b14c2a;        /* 선택된 물량 줄 */
+  --accent-border: #af5d3e; /* .elevs button.on 테두리 */
+  --focus: #b56842;         /* focus-visible 외곽선 */
+  --invalid: #af452c;       /* input:invalid 테두리 */
+  --selection: #d2dfc9;     /* ::selection */
+  --toast: #22372b;         /* #toast 배경 */
+
+  /* ── 글꼴 ────────────────────────────────────────────── */
+  --font-body: Inter, "Segoe UI", "Malgun Gothic", Arial, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
+  --mono: Consolas, monospace; /* 수치·도면 번호. Tailwind의 --font-mono와 이름이 겹치지 않게 */
+  --text-base: 14px;        /* body */
+
+  /* ── 모서리 ──────────────────────────────────────────── */
+  --r-panel: 9px;           /* .board, .inspector 등 */
+  --r-control: 6px;         /* .utilities button, .modes, .tools, #toast */
+  --r-button: 5px;          /* .cta, .measureToggle, .levels, #readout */
+  --r-chip: 4px;            /* .issue, .elevs button, input, .levels button */
+  --r-tag: 3px;             /* .floor-label, .room-tag */
+
+  /* ── 그림자 ──────────────────────────────────────────── */
+  --shadow-on: 0 1px 4px #25302123;     /* .levels button.on */
+  --shadow-control: 0 3px 7px #25302310; /* .modes */
+  --shadow-tool: 0 3px 8px #2634240d;   /* .tools */
+  --shadow-pop: 0 4px 12px #24341c13;   /* #readout */
+  --shadow-toast: 0 4px 12px #14231930; /* #toast */
+}

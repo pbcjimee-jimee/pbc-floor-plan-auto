@@ -1,10 +1,32 @@
+// 뷰어 본체. mount(root, model, opts)가 root에 화면을 그리고 { destroy, getView, setEstimate, setView }를 돌려준다.
+// 상태는 모두 mount 안에 있다(모듈 전역 상태 없음). 빌드할 때 아래 "@include quote.js" 자리에 quote.js가 들어간다(bundle.cjs).
+// 표시 모델의 글자는 HTML로 넣기 전에 esc()로 이스케이프한다(textContent·setAttribute로 넣는 곳은 그대로). opts.chrome:false면 머리글·바닥글을 그리지 않는다.
+// 작업 6: opts.estimate를 받았거나 editable:true를 직접 준 호스트(앱·공유 화면)는 "장부 모드"(ledgerMode)다. 제외 키·옵션 항목·횟수·도포율·
+// 문짝 산정 방식을 합계에 반영하고, editable이면 견적서 탭에서 고친다. 둘 다 없는 단일 HTML은 예전 화면 그대로다.
+// 약속: docs/superpowers/plans/2026-11-28-stage3-webapp-skeleton.md "뷰어(작업 4)".
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import M from 'fpa-model';
-const $=id=>document.getElementById(id);
-const safeGet=(key,defaultValue)=>{try{return localStorage.getItem(key)??defaultValue}catch{return defaultValue}};
-const safeSet=(key,val)=>{try{localStorage.setItem(key,val)}catch{}};
-const qs=new URLSearchParams(location.search);
+import TEMPLATE from './template.html';
+import {fillTemplate,esc} from './template.mjs';
+export function mount(root,M,opts={}){
+// 페이지 전체에 영향을 주는 동작(문서 lang, 창 스크롤)은 단일 HTML(root가 body 바로 아래)일 때만 한다.
+const standalone=root.parentElement===document.body;
+const persist=opts.persist!=='none',editable=opts.editable!==false,showPrices=opts.showPrices!==false,chrome=opts.chrome!==false;
+const ledgerMode=!!opts.estimate||opts.editable===true,canEdit=ledgerMode&&editable;
+// 견적 설정의 빈 칸 기본값. lib/houses/estimate.ts(emptyEstimate, DEFAULT_SPREAD=14, DEFAULT_COATS=2)와 같다.
+const DEFAULT_SPREAD=14,DEFAULT_COATS=2,CAT_ORDER=['walls','ceil','doors','clad','eaves'];
+const fullEstimate=e=>{const x=e&&typeof e==='object'?e:{};return {...x,rates:{...(x.rates||{})},doorMode:x.doorMode==='count'?'count':'area',exclude:Array.isArray(x.exclude)?[...x.exclude]:[],coats:{...(x.coats||{})},spread:Number(x.spread)>0?Number(x.spread):DEFAULT_SPREAD,items:Array.isArray(x.items)?x.items.map(i=>({...i})):[]}};
+let estimate=ledgerMode?fullEstimate(opts.estimate):null,dead=false,ro=null,viewTimer=0,lastView='';
+const timers=new Set(),later=(fn,ms)=>{const id=setTimeout(()=>{timers.delete(id);fn()},ms);timers.add(id);return id};
+// chrome:false면 호스트 페이지에 이미 <main>이 있으므로 뷰어 본문은 <div class="vmain">으로 그린다(main 랜드마크는 하나). 모양은 같다.
+root.classList.add('fpa-viewer');root.innerHTML=fillTemplate(chrome?TEMPLATE:TEMPLATE.replace('<main class="vmain">','<div class="vmain">').replace('</main>','</div>'),M.meta);
+// chrome:false면 머리글(.mast)과 바닥글을 그리지 않는다(호스트가 머리글을 그린다). 제목 줄과 본문은 그대로.
+if(!chrome){root.querySelector('.mast')?.remove();root.querySelector('footer')?.remove()}
+const $=id=>root.querySelector('#'+id);
+const safeGet=(key,defaultValue)=>{if(!persist)return defaultValue;try{return localStorage.getItem(key)??defaultValue}catch{return defaultValue}};
+const safeSet=(key,val)=>{if(!persist)return;try{localStorage.setItem(key,val)}catch{}};
+// 보기 상태: opts.view가 있으면 그것을, 없으면 주소의 쿼리를 읽는다(값은 쿼리와 같은 글자로 맞춘다).
+const view=opts.view,qs=view?{get:k=>view[k]==null||view[k]===false?null:view[k]===true?'1':String(view[k])}:new URLSearchParams(location.search);
 const meta=M.meta,has=meta.has,NL=meta.levels.length,storeKey=k=>'fpa.'+meta.id+'.'+k;
 let en=(qs.get('lang')||safeGet(storeKey('language'),'ko'))==='en';
 const T=(ko,english)=>en?english:ko;
@@ -12,7 +34,8 @@ const L=o=>o?(en?o.en||o.ko:o.ko||o.en)||'':'';
 const sh=s=>s?' · '+s:'';
 const dirNames=()=>({S:T('남측','South'),N:T('북측','North'),W:T('서측','West'),E:T('동측','East')});
 const floors=()=>meta.levels.map((lv,i)=>L(lv)||String(i));
-const parts=['walls','ceil','doors',...(has.exterior?['clad']:[]),...(has.roof?['eaves']:[])];
+// 견적에 나오는 분류. 외부 도면·지붕이 없으면 클래딩·이브스는 빠지지만, 그 분류의 옵션 항목이 있으면 나온다(syncLedger).
+let parts=[];
 const catNames=()=>({walls:T('실내 벽','Interior walls'),ceil:T('실내 천장','Interior ceilings'),doors:T('실내 문짝 양면','Door leaves · both faces'),clad:T('외부 클래딩','External cladding'),eaves:T('이브스 하부','Eaves & soffits'),tile:T('욕실 타일 벽','Tiled bathroom walls'),render:T('컬러 렌더','Through-colour render')});
 const colors={walls:'#c1ae88',ceil:'#91ad92',doors:'#c78e66',clad:'#658274',eaves:'#829faf'};
 const iconPaths={cube:'m12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10',layers:'m3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',list:'M9 5h11M9 12h11M9 19h11M4 5h.1M4 12h.1M4 19h.1',share:'M10 13l5-5M12 5h7v7M19 14v5H5V5h5',lang:'M3 6h11M8 3v3M5 7c1 5 4 8 8 10M12 6c-1 5-4 9-9 12M14 21l4-11 4 11M15 18h6',pin:'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z M14 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',plus:'M12 5v14M5 12h14',minus:'M5 12h14',fit:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',reset:'M4 11a8 8 0 1 1 2 7M4 5v6h6',plan:'M3 3h18v18H3z M12 3v8h9 M3 14h9v7',ruler:'m3 16 13-13 5 5L8 21z M7 12l2 2m1-5 2 2m1-5 2 2',arrow:'M3 12h17M14 6l6 6-6 6',down:'M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4',close:'m5 5 14 14M19 5 5 19',palette:'m4 15 10-10 5 5L9 20H4z M11 8l5 5',rotate:'M3 12a9 6 0 1 1 4 5M3 6v6h6'};
@@ -27,11 +50,28 @@ let mode=['outside','plan','split'].includes(qs.get('mode'))&&(has.exterior||qs.
 if(mode==='plan'&&level<0)level=planLevel;
 let dir=has.exterior&&['N','S','E','W'].includes(qs.get('side'))?qs.get('side'):'';
 let tab=qs.get('tab')==='quote'?'quote':'model',heat=qs.get('paint')==='1',activeCat='',selected=null;
-let rateData={};try{rateData=JSON.parse(safeGet(storeKey('rates.v1'),'{}'))||{}}catch{}
-const rows=(floor=level)=>M.rows.filter(r=>floor===-1||r.l===floor);
+let rateData={};if(estimate?.rates)rateData={...estimate.rates};else try{rateData=JSON.parse(safeGet(storeKey('rates.v1'),'{}'))||{}}catch{}
+// 장부 규칙(lib/houses/ledger.ts와 같다): 장부 줄 + 켜진 옵션 항목 → 층 필터 → 제외 키("층|대상ID|분류", "*|*|분류")를 뺀다.
+// ledger(): 표에 보일 모든 줄(제외 포함), rows(): 합계에 들어가는 줄. 물량 요약·견적서·소계·CSV·산출 근거가 모두 이 둘만 쓴다.
+let excl=new Set();
+const exKey=r=>r.l+'|'+r.o+'|'+r.c;
+const isEx=r=>excl.has(exKey(r))||excl.has('*|*|'+r.c);
+const manualRows=()=>(estimate?.items||[]).filter(i=>i.on).map(i=>({l:i.level,c:i.cat,o:i.id,n:Number(i.area)||0,g:Number(i.area)||0,d:0,dim:'—',ref:i.ref||'',item:i}));
+const ledger=(floor=level)=>[...M.rows,...manualRows()].filter(r=>floor===-1||r.l===floor);
+const rows=(floor=level)=>ledger(floor).filter(r=>!isEx(r));
+const rowName=r=>r.item?(L(r.item.name)||r.o):objName(r.o);
 const sum=(rs,k='n')=>rs.reduce((v,r)=>v+r[k],0);
-const areas=()=>Object.fromEntries(parts.map(c=>[c,sum(rows().filter(r=>r.c===c))]));
-function toast(msg){$('toast').textContent=msg;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').textContent='',3500)}
+const areas=()=>{const rs=rows();return Object.fromEntries(parts.map(c=>[c,sum(rs.filter(r=>r.c===c))]))};
+const coatsOf=c=>{const v=estimate?.coats?.[c];return Number.isInteger(v)&&v>0?v:DEFAULT_COATS};
+const spread=()=>Number(estimate?.spread)>0?Number(estimate.spread):DEFAULT_SPREAD;
+const countMode=()=>ledgerMode&&estimate.doorMode==='count';
+// 문짝 수: 합계에 들어가는 doors 줄의 서로 다른 "층|대상" 수. 개수 방식이면 문 줄의 수량은 이것이다.
+const doorCount=()=>new Set(rows().filter(r=>r.c==='doors').map(r=>r.l+'|'+r.o)).size;
+const qty=(c,a=areas())=>c==='doors'&&countMode()?doorCount():a[c];
+function syncLedger(){excl=new Set(ledgerMode?estimate.exclude:[]);const itemCats=new Set((estimate?.items||[]).map(i=>i.cat));
+ parts=CAT_ORDER.filter(c=>['walls','ceil','doors'].includes(c)||(c==='clad'&&has.exterior)||(c==='eaves'&&has.roof)||itemCats.has(c))}
+syncLedger();
+function toast(msg){if(dead)return;$('toast').textContent=msg;clearTimeout(toast.timer);timers.delete(toast.timer);toast.timer=later(()=>$('toast').textContent='',3500)}
 const floorText=()=>level<0?T('전체 층','All floors'):floors()[level];
 const pgroup={ceiling:'ceil',doors:'doors',door:'doors',soffit:'eaves',clad:'clad',walls:'walls'};
 const palette={walls:0xe5dfcb,ceiling:0xfaf7ed,door:0xb89976,clad:0x9caf9e,soffit:0xe2e8d9,render:0xdad0b9,tile:0xc0d1cb,floor:0xcfc6ae,tileFloor:0xa9bcb6,roof:0x9caaa4,fascia:0x545e59,gutter:0x505a55,frame:0x526764,glass:0x89b9c0,canopy:0xbbd6d4,reveal:0x887e6b,metal:0x63716c,garageDoor:0xa58768,entryDoor:0xa0826e,cap:0x9eab98,paving:0xcfcbb9,steps:0xc4b8a2,retaining:0xc2bda8,railGlass:0xbdcfbf,batten:0x92795b,masonry:0xb4a995,land:0xc1c8b4,drive:0xb5b7ac,path:0xd5d1bd,ink:0x445752,slat:0x716451,joint:0x938a75,grout:0x93a7a0,cladline:0x6e8578,roofline:0x798e84};
@@ -71,18 +111,18 @@ function drawScene(){
  }
  orbit=new OrbitControls(camera,canvas);orbit.enableDamping=false;orbit.minZoom=.24;orbit.maxZoom=15;orbit.maxPolarAngle=Math.PI*.93;orbit.zoomToCursor=true;orbit.addEventListener('change',requestDraw);
  orbit.addEventListener('start',()=>{interacted=true});
- orbit.addEventListener('end',()=>{if(dir){const current=camera.position.clone().sub(orbit.target).normalize();if(current.dot(vdir(dir))<.999){dir='';controlsText()}}});
+ orbit.addEventListener('end',()=>{if(dir){const current=camera.position.clone().sub(orbit.target).normalize();if(current.dot(vdir(dir))<.999){dir='';controlsText()}}viewChanged()});
  let start=null,pinch=false,pointers=new Set();
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size>1)pinch=true;start={x:e.clientX,y:e.clientY}},true);
  canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);if(!pointers.size)pinch=false;start=null});
  canvas.addEventListener('pointerup',e=>{pointers.delete(e.pointerId);if(!pointers.size&&start&&!pinch&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<5)pick(e);if(!pointers.size){pinch=false;start=null}});
  canvas.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(e.key)){e.preventDefault();
- if(e.key==='Home')frame();else if(['+','=','-'].includes(e.key))zoom(e.key==='-'?.83:1.2);else{const offset=camera.position.clone().sub(orbit.target),s=new THREE.Spherical().setFromVector3(offset);s.theta+=e.key==='ArrowLeft'?-.15:e.key==='ArrowRight'?.15:0;s.phi=THREE.MathUtils.clamp(s.phi+(e.key==='ArrowUp'?-.12:e.key==='ArrowDown'?.12:0),.003,Math.PI*.92);camera.position.copy(orbit.target).add(vector.setFromSpherical(s));dir='';orbit.update();controlsText()}}});
+ if(e.key==='Home')frame();else if(['+','=','-'].includes(e.key))zoom(e.key==='-'?.83:1.2);else{const offset=camera.position.clone().sub(orbit.target),s=new THREE.Spherical().setFromVector3(offset);s.theta+=e.key==='ArrowLeft'?-.15:e.key==='ArrowRight'?.15:0;s.phi=THREE.MathUtils.clamp(s.phi+(e.key==='ArrowUp'?-.12:e.key==='ArrowDown'?.12:0),.003,Math.PI*.92);camera.position.copy(orbit.target).add(vector.setFromSpherical(s));dir='';orbit.update();controlsText()}viewChanged()}});
  for(let l=0;l<NL;l++){const e=document.createElement('div');e.className='floor-label';$('labels').append(e);labels.push(e)}
  for(const t of meta.roomTags){const {l,id}=t;
   const e=document.createElement('button');e.className='room-tag';e.onclick=()=>select({obj:id,l,mat:'floor'});$('labels').append(e);roomTags.push({l,id,t,e,p:new THREE.Vector3(...t.at)});
  }
- new ResizeObserver(()=>{if(tab==='model'&&mount.clientWidth){resize();if(!interacted)frame(false);else requestDraw()}}).observe(mount);
+ ro=new ResizeObserver(()=>{if(tab==='model'&&mount.clientWidth){resize();if(!interacted)frame(false);else requestDraw()}});ro.observe(mount);
  updateScene();resize();frame(true);
 }
 function showFallback(){$('fallback').hidden=false;$('fallback').textContent=T('이 브라우저에서 3D를 시작할 수 없습니다. WebGL이 지원되는 브라우저를 사용하세요. 아래 견적서는 계속 사용할 수 있습니다.','3D needs a WebGL-capable browser. The measured takeoff remains available below.')}
@@ -133,7 +173,7 @@ function frame(useURL=false){
  }
  camera.updateProjectionMatrix();orbit.update();requestDraw()
 }
-function requestDraw(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(!renderer||tab!=='model')return;renderer.render(scene,camera);
+function requestDraw(){if(!raf&&!dead)raf=requestAnimationFrame(()=>{raf=0;if(!renderer||tab!=='model')return;renderer.render(scene,camera);
  for(let l=0;l<labels.length;l++){const el=labels[l];el.hidden=!(mode==='split'&&level===-1&&!dir);if(el.hidden)continue;
  const p=new THREE.Vector3(...meta.levelTags[l]);p.y+=l*2.75;p.x-=l*3;p.project(camera);
  const w=$('stage').clientWidth,h=$('stage').clientHeight;
@@ -141,7 +181,7 @@ function requestDraw(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(!renderer
  }
  for(const {l,id,t,e,p} of roomTags){e.hidden=mode!=='plan'||l!==level;if(e.hidden)continue;const point=p.clone().project(camera);e.style.left=(point.x+1)*50+'%';e.style.top=(1-point.y)*50+'%';e.textContent=L(t)||id;e.setAttribute('aria-label',objName(id))}
  })}
-function zoom(f){if(!renderer)return;interacted=true;camera.zoom=THREE.MathUtils.clamp(camera.zoom*f,.24,15);camera.updateProjectionMatrix();requestDraw()}
+function zoom(f){if(!renderer)return;interacted=true;camera.zoom=THREE.MathUtils.clamp(camera.zoom*f,.24,15);camera.updateProjectionMatrix();requestDraw();viewChanged()}
 function pick(e){const r=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera);
  const hit=ray.intersectObjects(objects.filter(a=>a.visible&&!a.userData.isLine),false)[0];if(!hit){select(null);return}
  const d=hit.object.userData,idx=Math.floor(hit.faceIndex/2),face=M.rows.find(r=>r.l===d.l&&r.o===d.obj&&r.c===d.mat&&r.f0<=idx&&idx<r.f1);
@@ -151,48 +191,79 @@ function readout(){const el=$('readout');el.hidden=!selected;if(!selected)return
  const {obj,mat,l}=selected;const op=M.opens[obj];const cat=pgroup[mat]||(mat==='tile'?'tile':mat==='render'?'render':null);
  let title=objName(obj),sub=floors()[l];
  if(op){const win=op[5]!=='door';title=obj+' · '+(win?T('알루미늄 샷시','Aluminium opening'):T('도어','Door'));sub=op[1].toFixed(2)+' × '+op[2].toFixed(2)+' m · '+(win?T('창대','Sill')+' '+op[3].toFixed(2)+' m':floors()[l])+sh(meta.sheets.schedule)}
- else if(selected.face){const r=selected.face;sub=r.dim+' · '+T('공제 ','less ')+num(r.d)+' m² · '+T('순면적 ','net ')+num(r.n)+' m²'}
- else if(cat){const rs=M.rows.filter(r=>r.l===l&&r.c===cat&&r.o===obj);if(rs.length)sub=catNames()[cat]+' · '+num(sum(rs))+' m² · '+floors()[l]}
+ else if(selected.face){const r=selected.face;sub=r.dim+' · '+T('공제 ','less ')+num(r.d)+' m² · '+T('순면적 ','net ')+num(r.n)+' m²'+(isEx(r)?' · '+T('제외','excluded'):'')}
+ else if(cat){const rs=M.rows.filter(r=>r.l===l&&r.c===cat&&r.o===obj);if(rs.length)sub=catNames()[cat]+' · '+num(sum(rs))+' m² · '+floors()[l]+(rs.every(isEx)?' · '+T('제외','excluded'):'')}
  else if(M.levels[l][obj]!=null)sub+=' · RL '+M.levels[l][obj].toFixed(2)+' m';
- el.innerHTML='<b>'+title+'</b><small>'+sub+'</small><button aria-label="'+T('닫기','Close')+'">'+ic('close',14)+'</button>';el.querySelector('button').onclick=()=>select(null)
+ el.innerHTML='<b>'+esc(title)+'</b><small>'+esc(sub)+'</small><button aria-label="'+T('닫기','Close')+'">'+ic('close',14)+'</button>';el.querySelector('button').onclick=()=>select(null)
 }
 function chooseLevel(l){level=l;if(mode==='plan'&&l<0)mode='split';selected=null;activeCat='';interacted=false;update();frame()}
 function chooseMode(m){mode=m;dir='';if(m==='plan'&&level<0)level=planLevel;selected=null;activeCat='';interacted=false;update();frame()}
 function chooseDir(d){dir=d;mode='outside';selected=null;activeCat='';interacted=false;update();frame();$('stage').scrollIntoView({block:'nearest',behavior:'instant'})}
 function toggleCat(c){activeCat=activeCat===c?'':c;selected=null;update();if(c==='ceil'||c==='eaves')frame()}
 function makeBtn(host,html,fn,cls='',title=''){const b=document.createElement('button');b.type='button';b.innerHTML=html;b.className=cls;if(title){b.title=title;b.setAttribute('aria-label',title)}b.onclick=fn;host.append(b);return b}
-function levelButtons(id){const el=$(id);el.replaceChildren();[T('전체','All'),...floors()].forEach((s,i)=>{const b=makeBtn(el,s,()=>chooseLevel(i-1),'levelbtn '+(level===i-1?'on':''));b.setAttribute('aria-pressed',level===i-1)})}
+function levelButtons(id){const el=$(id);el.replaceChildren();[T('전체','All'),...floors()].forEach((s,i)=>{const b=makeBtn(el,esc(s),()=>chooseLevel(i-1),'levelbtn '+(level===i-1?'on':''));b.setAttribute('aria-pressed',level===i-1)})}
 function controlsText(){
  $('viewTitle').textContent=dir?dirNames()[dir]+' · '+T('정면도','Elevation'):modeNames()[mode]+' · '+floorText();
  $('elevs').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.dir===dir);b.setAttribute('aria-pressed',b.dataset.dir===dir)});
 }
-function changeTab(t){tab=t;update();if(t==='model'){resize();if(!interacted)frame()}window.scrollTo({top:0,behavior:'instant'})}
+function changeTab(t){tab=t;update();if(t==='model'){resize();if(!interacted)frame()}if(standalone)window.scrollTo({top:0,behavior:'instant'});else if(root.getBoundingClientRect().top<0)root.scrollIntoView({block:'start',behavior:'instant'})}
 function update(){
- document.documentElement.lang=en?'en':'ko';
- $('home').onclick=e=>{e.preventDefault();changeTab('model')};
+ if(standalone)document.documentElement.lang=en?'en':'ko';
+ if(chrome){$('home').onclick=e=>{e.preventDefault();changeTab('model')};
  $('nav').replaceChildren();for(const [t,id,name] of [['model','cube',T('모델 탐색','Model')],['quote','list',T('견적서','Takeoff')]]) {const b=makeBtn($('nav'),ic(id,15)+name,()=>changeTab(t),t===tab?'active':'');b.setAttribute('aria-current',t===tab?'page':'false')}
  $('lang').innerHTML=ic('lang',16)+(en?'한국어':'English');$('lang').setAttribute('aria-label',en?'한국어로 전환':'Switch to English');
  $('lang').onclick=()=>{en=!en;safeSet(storeKey('language'),en?'en':'ko');update()};
- $('share').innerHTML=ic('share',16)+'<span>'+T('뷰 공유','Share view')+'</span>';$('share').setAttribute('aria-label',T('현재 뷰 공유','Share current view'));$('share').onclick=share;
- $('sub').innerHTML=ic('pin',14)+[meta.locality,L(meta.job)].filter(Boolean).join(' <span class="dot">/</span> ')+(meta.issued?'<span class="dot">/</span><span class="optional">'+meta.issued+'</span>':'');
+ $('share').innerHTML=ic('share',16)+'<span>'+T('뷰 공유','Share view')+'</span>';$('share').setAttribute('aria-label',T('현재 뷰 공유','Share current view'));$('share').onclick=share}
+ $('sub').innerHTML=ic('pin',14)+[meta.locality,L(meta.job)].filter(Boolean).map(esc).join(' <span class="dot">/</span> ')+(meta.issued?'<span class="dot">/</span><span class="optional">'+esc(meta.issued)+'</span>':'');
  $('modelView').hidden=tab!=='model';$('quoteView').hidden=tab!=='quote';
  $('modelTitle').innerHTML=ic('cube',18)+T('3D 모델','3D model');
  levelButtons('levels');levelButtons('quoteFilters');$('modes').replaceChildren();
  for(const [m,id] of [['split','layers'],...(has.exterior?[['outside','cube']]:[]),['plan','plan']]){const b=makeBtn($('modes'),ic(id,15)+modeNames()[m],()=>chooseMode(m),m===mode?'on':'');b.setAttribute('aria-pressed',m===mode)}
  $('measureToggle').innerHTML=ic('palette',16)+'<span class="long">'+T('도장면','Paint scope')+'</span>';$('measureToggle').classList.toggle('on',heat);$('measureToggle').setAttribute('aria-pressed',heat);$('measureToggle').setAttribute('aria-label',T('도장면 색상 표시','Colour paint surfaces'));$('measureToggle').onclick=()=>{heat=!heat;activeCat='';update()};
- $('tools').replaceChildren();for(const [id,txt,fn] of [['plus',T('확대','Zoom in'),()=>zoom(1.25)],['minus',T('축소','Zoom out'),()=>zoom(.8)],['fit',T('화면에 맞추기','Fit view'),()=>{interacted=false;frame()}],['reset',T('사선 뷰 복원','Reset orbit'),()=>{dir='';interacted=false;update();frame()}]])makeBtn($('tools'),ic(id,16),fn,'',txt);
+ $('tools').replaceChildren();for(const [id,txt,fn] of [['plus',T('확대','Zoom in'),()=>zoom(1.25)],['minus',T('축소','Zoom out'),()=>zoom(.8)],['fit',T('화면에 맞추기','Fit view'),()=>{interacted=false;frame();viewChanged()}],['reset',T('사선 뷰 복원','Reset orbit'),()=>{dir='';interacted=false;update();frame()}]])makeBtn($('tools'),ic(id,16),fn,'',txt);
  $('gesture').textContent=T('드래그 회전 · 두 손가락 이동/확대 · 표면 탭으로 치수 확인','Drag to orbit · Two fingers to pan / zoom · Tap a surface to inspect');
  $('sourceTag').textContent=(dir?meta.sheets.elev?.[dir]:level<0?meta.sheets.planAll:meta.sheets.plan?.[level])||'';
  $('scopeTitle').textContent=T('도장 물량','Paint quantities');$('scopeIcon').innerHTML=ic('ruler',18);
  const a=areas();$('total').innerHTML=num(Object.values(a).reduce((a,b)=>a+b,0))+' <span class="unit">m²</span>';
  $('scopeLevel').textContent=floorText()+' · '+T('개구부 공제 후 도장 면적','Net paintable surface area');
- $('summary').replaceChildren();for(const c of parts){const b=makeBtn($('summary'),'<i class="sw" style="background:'+colors[c]+'"></i><span>'+catNames()[c]+'</span><span class="num">'+num(a[c])+' m²</span>',()=>toggleCat(c),'measure-row '+(activeCat===c?'active':''));b.setAttribute('aria-pressed',activeCat===c)}
+ $('summary').replaceChildren();for(const c of parts){const b=makeBtn($('summary'),'<i class="sw" style="background:'+colors[c]+'"></i><span>'+catNames()[c]+(excl.has('*|*|'+c)?'<span class="tag-ex">'+T('제외','Excluded')+'</span>':'')+'</span><span class="num">'+num(a[c])+' m²</span>',()=>toggleCat(c),'measure-row '+(activeCat===c?'active':''));b.setAttribute('aria-pressed',activeCat===c)}
  $('noExt').hidden=has.exterior;$('noExt').textContent=T('외부 도면 없음','No exterior drawings');
- $('openQuote').innerHTML=T('단가 입력 · 견적서 열기','Open priced takeoff')+ic('arrow');$('openQuote').onclick=()=>changeTab('quote');
+ $('openQuote').innerHTML=(showPrices&&editable?T('단가 입력 · 견적서 열기','Open priced takeoff'):T('견적서 열기',showPrices?'Open priced takeoff':'Open takeoff'))+ic('arrow');$('openQuote').onclick=()=>changeTab('quote');
  $('elevTitle').parentNode.hidden=!has.exterior;$('elevTitle').textContent=T('외벽 4면','Exterior elevations');$('elevs').replaceChildren();
  const sketches={S:'M3 23h66M8 23V15h23v8M11 15V8h37v12M14 8V4h39v14M19 22v-5h8v5M19 10h7v4h-7zM33 10h4v4h-4zM21 5h7v2h-7zM42 5h5v3h-5z',N:'M3 23h65M9 22V13h46v9M12 13V5h20v1h15v2h10v5M14 15h14v7H14zM30 15h11v7H30zM44 15h9v5h-9zM17 7h9v4h-9zM48 9h6v2h-6z',W:'M2 18l65 6M8 17v-5l12-1V3l37 7v12M20 3l39 7M14 13h4v5h-4zM25 6h4v4h-4zM40 11h3v5h-3zM37 17h4v4h-4z',E:'M2 24l66-7M10 22v-9l43-9v11l8 1v3M8 12l47-9M25 14h3v5h-3zM32 13h3v5h-3zM25 9h3v3h-3zM32 8h3v4h-3z'};
  for(const d of ['S','N','W','E']){const b=makeBtn($('elevs'),'<svg viewBox="0 0 70 26" fill="none" stroke="currentColor" stroke-width=".9" aria-hidden="true"><path d="'+sketches[d]+'"/></svg>'+dirNames()[d],()=>chooseDir(d));b.dataset.dir=d}
- $('notesTitle').textContent=T('도장 범위','Finish scope');$('notes').innerHTML=(meta.notes.scope||[]).map(n=>'<p>'+L(n)+'</p>').join('');
- controlsText();readout();updateScene();quote();if(renderer)renderer.domElement.setAttribute('aria-label',T('3D 건물 모델. 방향키로 회전, 더하기와 빼기로 확대·축소, Home으로 화면 맞춤.','3D building model. Arrow keys orbit, plus and minus zoom, Home fits the model.'));
+ $('notesTitle').textContent=T('도장 범위','Finish scope');$('notes').innerHTML=(meta.notes.scope||[]).map(n=>'<p>'+esc(L(n))+'</p>').join('');
+ controlsText();readout();updateScene();quote();if(renderer)renderer.domElement.setAttribute('aria-label',T('3D 건물 모델. 방향키로 회전, 더하기와 빼기로 확대·축소, Home으로 화면 맞춤.','3D building model. Arrow keys orbit, plus and minus zoom, Home fits the model.'));viewChanged();
 }
 
+/*@include quote.js*/
+// 보기 상태: share()가 주소에 담는 것과 같은 키·값(글자). 기본값인 항목은 뺀다.
+function getView(){const v={lang:en?'en':'ko',mode};if(level>=0)v.floor=String(level);if(dir)v.side=dir;if(heat)v.paint='1';if(tab==='quote')v.tab='quote';if(renderer)v.cam=[...camera.position.toArray(),...orbit.target.toArray(),camera.zoom].map(x=>x.toFixed(3)).join(',');return v}
+// 보기 상태가 바뀌면 잠시 모아서 한 번만 onView를 부른다(같은 상태면 부르지 않는다).
+function viewChanged(){if(dead||!opts.onView)return;clearTimeout(viewTimer);viewTimer=setTimeout(()=>{if(dead)return;const v=getView(),s=JSON.stringify(v);if(s!==lastView){lastView=s;opts.onView(v)}},150)}
+// 견적 설정이 바뀌면(단가·제외·옵션 항목·횟수·도포율·문짝 방식) 지금 estimate 전체를 onEstimate로 넘긴다. 단가는 rateData에서 다시 읽는다.
+function estimateChanged(){const rates={...(estimate?.rates||{})};for(const k of Object.keys(rateData))rates[k]=rate(k);estimate={...(estimate||{}),rates};opts.onEstimate?.(ledgerMode?fullEstimate(estimate):estimate)}
+// 뷰어 안에서 견적 설정을 고친다. rerender면 전체를 다시 그리고(포커스는 같은 data-fk의 요소로 돌려준다), 아니면 숫자만 바꾼다.
+function editEstimate(patch,rerender=true,focusKey){estimate={...estimate,...patch};syncLedger();if(rerender)keepFocus(update,focusKey);else refreshNumbers();estimateChanged()}
+// 다시 그려도 키보드 포커스를 잃지 않게: 그리기 전에 포커스가 있던 요소의 data-fk(또는 지정한 키)로 새 요소를 찾아 포커스를 준다.
+function keepFocus(fn,key){const a=document.activeElement,k=key||(a&&root.contains(a)?a.dataset?.fk:null);fn();if(!k)return;const el=root.querySelector('[data-fk="'+CSS.escape(k)+'"]');if(el&&el!==document.activeElement)el.focus({preventScroll:true})}
+function setEstimate(e){if(dead)return;estimate=ledgerMode?fullEstimate(e):e?{...e}:null;rateData=e?.rates?{...e.rates}:{};syncLedger();keepFocus(update)}
+// 호스트가 보기 상태를 바꾼다. 준 키만, 지금과 다를 때만, 버튼을 누른 것과 같은 경로로 바꾼다(그래서 onView도 불린다). 잘못된 값은 무시한다.
+// floor: 0..층수-1, 전체는 -1 또는 'all'. side: 'N'|'S'|'E'|'W'(외부 도면이 있을 때), ''이면 방위 해제. paint: true/false 또는 '1'/'0'.
+function setView(p={}){if(dead||!p||typeof p!=='object')return;
+ if(p.lang==='en'||p.lang==='ko'){const e=p.lang==='en';if(e!==en){en=e;safeSet(storeKey('language'),p.lang);update()}}
+ if(['split','plan',...(has.exterior?['outside']:[])].includes(p.mode)&&(p.mode!==mode||dir))chooseMode(p.mode);
+ if(p.floor!==undefined){const f=p.floor==='all'||p.floor===null?-1:/^-?\d+$/.test(String(p.floor))?Number(p.floor):NaN;if(Number.isInteger(f)&&f>=-1&&f<NL&&f!==level)chooseLevel(f)}
+ if(p.side!==undefined){if(has.exterior&&['N','S','E','W'].includes(p.side)){if(p.side!==dir)chooseDir(p.side)}else if((p.side===''||p.side===null)&&dir){dir='';interacted=false;update();frame()}}
+ if(p.paint!==undefined){const h=p.paint===true||p.paint==='1'?true:p.paint===false||p.paint==='0'?null:undefined;if(h!==undefined&&!!h!==heat){heat=!!h;activeCat='';update()}}
+ if((p.tab==='model'||p.tab==='quote')&&p.tab!==tab)changeTab(p.tab)}
+function destroy(){if(dead)return;dead=true;
+ cancelAnimationFrame(raf);raf=0;clearTimeout(viewTimer);clearTimeout(toast.timer);for(const id of timers)clearTimeout(id);timers.clear();ro?.disconnect();orbit?.dispose();
+ for(const o of objects)o.geometry.dispose();for(const m of materials.values())m.dispose();materials.clear();objects.length=0;
+ if(renderer){scene.traverse(o=>o.shadow?.dispose?.());renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();renderer=null}
+ root.replaceChildren();root.classList.remove('fpa-viewer')}
+if(canEdit){const qv=$('quoteView');qv.addEventListener('change',onLedgerChange);qv.addEventListener('input',onLedgerInput);qv.addEventListener('click',onLedgerClick);qv.addEventListener('submit',onLedgerSubmit)}
+update();drawScene();if(tab==='quote'){changeTab('quote')}
+clearTimeout(viewTimer);lastView=JSON.stringify(getView());
+return {destroy,getView:()=>getView(),setEstimate,setView}
+}

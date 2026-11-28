@@ -1,0 +1,8 @@
+out/
+docs/
+eval/
+runner/
+houses/
+viewer/node_modules
+**/tests
+.env*

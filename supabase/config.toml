@@ -1,0 +1,89 @@
+# Floor Plan Auto — 로컬 Supabase 설정(supabase CLI)
+# 전체 항목: https://supabase.com/docs/guides/local-development/cli/config
+# 포트는 PBC-Quote-cal(554xx)과 겹치지 않게 564xx를 쓴다(3단계 계획 "작업 사이의 약속").
+# 여기 적지 않은 항목은 CLI 기본값을 따른다.
+project_id = "floor-plan-auto"
+
+[api]
+enabled = true
+port = 56421
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[api.tls]
+enabled = false
+
+[db]
+port = 56422
+shadow_port = 56420
+health_timeout = "2m"
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 56429
+pool_mode = "transaction"
+default_pool_size = 20
+max_client_conn = 100
+
+[db.migrations]
+enabled = true
+schema_paths = []
+
+[db.seed]
+# 시험 계정은 scripts/dev-seed.mjs가 만든다(비밀번호를 .env.local에 적어야 하므로 SQL seed를 쓰지 않는다).
+enabled = false
+
+[realtime]
+# 이 앱은 실시간 구독을 쓰지 않는다.
+enabled = false
+
+[studio]
+enabled = true
+port = 56423
+api_url = "http://127.0.0.1"
+
+# 로컬에서 보내는 메일을 잡아 두는 시험용 메일 서버(실제로 보내지 않는다).
+[local_smtp]
+enabled = true
+port = 56424
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3210"
+additional_redirect_urls = ["http://127.0.0.1:3210"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+# 허용된 직원만 쓴다. 계정은 관리자(또는 scripts/dev-seed.mjs)가 만들고, 스스로 가입할 수 없다.
+enable_signup = false
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+minimum_password_length = 8
+password_requirements = ""
+
+[auth.email]
+enable_signup = false
+double_confirm_changes = true
+enable_confirmations = false
+secure_password_change = false
+max_frequency = "1s"
+otp_length = 6
+otp_expiry = 3600
+
+[auth.sms]
+enable_signup = false
+
+[edge_runtime]
+# 이 앱은 Edge Function을 쓰지 않는다(생성기는 파이썬 서비스).
+enabled = false
+
+[analytics]
+enabled = true
+port = 56427
+backend = "postgres"

@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+  public/viewer/viewer.js를 쓰는 견본(시험용). 프로젝트 폴더에서 정적 서버로 연다:
+    npm --prefix viewer run build:embed
+    python -m http.server 8790
+    http://127.0.0.1:8790/viewer/embed-sample.html?model=../out/bellara-model.json
+  주소 옵션: model=<모델 JSON 경로>, prices=0(금액 숨김), persist=none, editable=0, chrome=0(머리글·바닥글 숨김), rates=walls:25,ceil:18
+  시험에서 window.sample.remount(opts) / window.sample.handle 을 쓴다.
+-->
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Viewer embed sample</title>
+<link rel="stylesheet" href="../public/viewer/viewer.css">
+<style>
+  body{margin:0;font:14px system-ui,sans-serif;background:#eceae3}
+  .host-bar{padding:8px 16px;background:#20302a;color:#fff}
+  .host-bar p{margin:0}
+</style></head>
+<body>
+<header class="host-bar"><p>Host app (embed sample)</p></header>
+<div class="host"><div id="viewer"></div></div>
+<script type="module">
+import { mount } from '../public/viewer/viewer.js';
+const qs = new URLSearchParams(location.search);
+const root = document.getElementById('viewer');
+const model = await (await fetch(qs.get('model') || '../out/bellara-model.json')).json();
+const rates = qs.get('rates') ? Object.fromEntries(qs.get('rates').split(',').map(p => p.split(':')).map(([k, v]) => [k, Number(v)])) : null;
+const base = {
+  showPrices: qs.get('prices') !== '0',
+  editable: qs.get('editable') !== '0',
+  persist: qs.get('persist') === 'none' ? 'none' : 'local',
+  chrome: qs.get('chrome') !== '0',
+  ...(rates ? { estimate: { rates } } : {}),
+};
+const sample = window.sample = {
+  mount, model, root, handle: null, events: { estimate: [], view: [] },
+  remount(opts = base) {
+    sample.handle?.destroy();
+    sample.handle = mount(root, model, {
+      onEstimate: e => sample.events.estimate.push(e),
+      onView: v => sample.events.view.push(v),
+      ...opts,
+    });
+    return sample.handle;
+  },
+};
+sample.remount();
+</script>
+</body></html>
