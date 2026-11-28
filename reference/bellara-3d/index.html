@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bellara Ave 3D 페인트 견적</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #23221f; --muted: #6b6860; --line: #e4e1d9; --soft: #f1efe9;
+    --accent: #1f5e57; --accent-ink: #fff; --sel: #fff4df;
+    --wall: #f2a33a; --ceil: #4ab3e6; --clad: #3fae6a; --eaves: #9b6ee8; --door: #e5566f; --off: #cfd2d6; --bathWall: #2fb5a3; --bathCeil: #2457c5; --stair: #8a4b2a; --stairWall: #c98a5a;
+    --r: 10px; --font: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: var(--font); color: var(--ink); background: var(--bg); font-size: 14px; line-height: 1.45;
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 33vw, 420px); grid-template-rows: 100dvh; overflow: hidden; }
+  /* 언어: <html lang>에 맞는 문구만 보인다 (기본 한국어) */
+  :root:not([lang="en"]) body [lang="en"], :root[lang="en"] body [lang="ko"] { display: none !important; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* 3D 영역 */
+  .stage { position: relative; min-width: 0; min-height: 0; }
+  #view { position: absolute; inset: 0; }
+  #view canvas { display: block; touch-action: none; }
+  .label-layer { position: absolute; inset: 0; pointer-events: none; z-index: 0; } /* z-index: 라벨끼리의 순서를 이 층 안에 가둔다 */
+  .toolbar, .tb-toggle, .legend, .hint, #selection { z-index: 2; }
+  .room-label { display: grid; gap: 1px; text-align: center; padding: 3px 7px; border-radius: 6px; background: rgb(255 255 255 / .86);
+    border: 1px solid rgb(0 0 0 / .08); font-size: 11px; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
+  .room-label b { font-weight: 600; font-size: 11.5px; }
+  .room-label span { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .room-label.is-selected { background: var(--sel); border-color: #e2a53f; }
+
+  .toolbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; }
+  .tb-group { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: rgb(255 255 255 / .92);
+    border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 1px 3px rgb(0 0 0 / .06); }
+  .tb-group > span { align-self: center; padding: 0 6px 0 8px; font-size: 12px; color: var(--muted); }
+  .tb { border: 0; background: transparent; padding: 6px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; min-height: 32px; }
+  .tb:hover { background: var(--soft); }
+  .tb[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .tb.primary { font-weight: 600; }
+  .tb-toggle, .tb-group > .cap-m { display: none; }
+
+  .legend { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 10px 12px; list-style: none; display: grid; gap: 4px;
+    background: rgb(255 255 255 / .92); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; }
+  .legend li { display: flex; align-items: center; gap: 8px; }
+  .hint { position: absolute; right: 12px; bottom: 12px; font-size: 12px; color: var(--muted); background: rgb(255 255 255 / .8);
+    padding: 6px 10px; border-radius: 8px; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; margin-right: 6px; vertical-align: -1px; }
+  .legend .sw { margin-right: 0; }
+  .sw-wall { background: var(--wall); } .sw-ceil { background: var(--ceil); } .sw-clad { background: var(--clad); }
+  .sw-eaves { background: var(--eaves); } .sw-door { background: var(--door); } .sw-off { background: var(--off); }
+  .sw-bathWall { background: var(--bathWall); } .sw-bathCeil { background: var(--bathCeil); } .sw-stair { background: var(--stair); } .sw-stairWall { background: var(--stairWall); }
+  .tag-bath { background: #d9f2ee; color: #135f55; } .tag-stair { background: #f3e3d6; color: #6b3a1f; } .tag-on { background: #dff3e6; color: #1d6b3c; }
+  .face-label { border-color: #3fae6a; }
+  .hint-touch { display: none; }
+  @media (pointer: coarse) { .hint-mouse { display: none; } .hint-touch { display: inline; } }
+
+  /* 패널 */
+  .panel { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+  #panel-body > section { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .eyebrow { margin: 0; font-size: 11.5px; letter-spacing: .02em; color: var(--muted); }
+  h1 { margin: 2px 0 2px; font-size: 18px; line-height: 1.3; }
+  h2 { margin: 0 0 10px; font-size: 14px; }
+  h3 { margin: 14px 0 6px; font-size: 13px; display: flex; justify-content: space-between; }
+  .muted { color: var(--muted); font-weight: 400; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 8px; }
+  .kpi.main { grid-column: 1 / -1; }
+  .kpi { background: var(--soft); border-radius: 8px; padding: 8px 10px; }
+  .kpi dt { font-size: 11.5px; color: var(--muted); }
+  .kpi dd { margin: 0; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .kpi.main dd { font-size: 22px; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 0; border-bottom: 1px solid var(--soft); text-align: left; font-weight: 400; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 8px; }
+  .rates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .field { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  .field input { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink);
+    font-variant-numeric: tabular-nums; min-height: 34px; }
+  .field input:focus { border-color: var(--accent); }
+  .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .btn { border: 1px solid var(--line); background: #fff; padding: 7px 12px; border-radius: 8px; cursor: pointer; min-height: 34px; }
+  .btn:hover { background: var(--soft); }
+  .btn.solid { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .room-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name h" "w c"; gap: 2px 8px; padding: 7px 8px;
+    border-radius: 8px; margin: 0 -8px; }
+  .room-row.is-selected { background: var(--sel); }
+  .room-name { grid-area: name; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .room-name:hover { text-decoration: underline; }
+  .room-h { grid-area: h; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+  .chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .chk input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 500; padding: 0 5px; border-radius: 4px; background: #e8edf0; color: #4a5a63; margin-left: 4px; vertical-align: 1px; }
+  .ext-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--soft); cursor: pointer; font-size: 13px; }
+  .ext-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .ext-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sub { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 0 8px 24px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .faces th, .faces td { vertical-align: top; }
+  .faces thead th { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .faces .tag { margin-left: 0; }
+  .faces small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+  .faces tr.sum th, .faces tr.sum td { font-weight: 600; border-bottom: 0; }
+  .face-btn { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 3px 10px; cursor: pointer; font-weight: 600; min-height: 30px; }
+  .face-btn:hover { background: var(--soft); }
+  .btn .arm { display: none; } .btn.armed .arm { display: inline; } .btn.armed .idle { display: none; }
+  .assume { margin: 0; padding-left: 18px; font-size: 12.5px; color: #44423c; display: grid; gap: 5px; }
+
+  #selection { position: absolute; top: 64px; right: 12px; width: min(300px, calc(100% - 24px)); background: #fff; border: 1px solid var(--line);
+    border-radius: var(--r); padding: 12px 14px; box-shadow: 0 6px 20px rgb(0 0 0 / .08); }
+  .sel-head { display: flex; justify-content: space-between; gap: 8px; }
+  .sel-head h2 { margin: 2px 0 8px; font-size: 16px; }
+  .icon-btn { border: 0; background: var(--soft); width: 30px; height: 30px; border-radius: 8px; font-size: 18px; cursor: pointer; flex: none; }
+  .kv { margin: 0; display: grid; gap: 3px; }
+  .kv div { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .ops { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  #panel-toggle { display: none; }
+  #panel-toggle b { margin-left: 8px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  #panel-toggle .arrow { transition: transform .2s; }
+  #panel-toggle[aria-expanded="true"] .arrow { transform: rotate(180deg); }
+  .copy-box { margin-top: 10px; }
+  .copy-box textarea { width: 100%; font: 12px/1.4 ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: vertical; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 900px) {
+    body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+    .panel { border-left: 0; border-top: 1px solid var(--line); max-height: calc(54px + env(safe-area-inset-bottom)); overflow: hidden; transition: max-height .25s ease; }
+    body.panel-open .panel { max-height: 62dvh; overflow-y: auto; }
+    #panel-toggle { display: flex; width: 100%; min-height: 54px; justify-content: space-between; align-items: center; border: 0; background: #fff;
+      padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); font-weight: 600; cursor: pointer; position: sticky; top: 0; z-index: 1; }
+    #panel-body > section { padding: 14px 16px; }
+    /* 터치 영역 */
+    .btn, .field input { min-height: 44px; }
+    .field input { font-size: 16px; } /* iOS 확대 방지 */
+    .chk { min-height: 32px; font-size: 13px; } .chk input, .ext-row input { width: 20px; height: 20px; }
+    .room-row { padding: 9px 8px; gap: 4px 8px; } .room-name { min-height: 30px; font-size: 14px; }
+    .ext-row { padding: 11px 0; }
+    .face-btn { min-height: 38px; padding: 6px 12px; }
+    .icon-btn { width: 40px; height: 40px; }
+    /* 보기 설정: 옆으로 넘기는 줄 대신, 버튼을 누르면 모든 선택 버튼이 한 화면에 펼쳐진다 */
+    .tb-toggle { display: inline-flex; align-items: center; gap: 8px; position: absolute; top: 8px; left: max(8px, env(safe-area-inset-left, 0px)); z-index: 3;
+      min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r); background: rgb(255 255 255 / .96); font-weight: 600; cursor: pointer;
+      box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+    .tb-toggle[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .toolbar { display: none; }
+    body.tb-open .toolbar { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; top: 60px;
+      left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); max-height: calc(100% - 68px); overflow-y: auto;
+      overscroll-behavior: contain; pointer-events: auto; padding: 10px; z-index: 3; background: rgb(255 255 255 / .97); border: 1px solid var(--line);
+      border-radius: var(--r); box-shadow: 0 8px 24px rgb(0 0 0 / .14); }
+    .tb-group { flex-wrap: wrap; gap: 6px; padding: 0; border: 0; background: none; box-shadow: none; }
+    .tb-group > span, .tb-group > .cap-m { display: block; flex-basis: 100%; padding: 0 2px; font-size: 12px; color: var(--muted); }
+    .tb { flex: 1 1 auto; min-height: 44px; padding: 8px 12px; font-size: 14px; border: 1px solid var(--line); background: #fff; }
+    .tb:hover { background: #fff; }
+    .tb[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); }
+    /* 3D 위 겹침 요소 */
+    .legend { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: 8px; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 3px 10px; padding: 8px 10px; font-size: 11px; line-height: 1.3; }
+    .legend li { gap: 6px; align-items: flex-start; }
+    .hint { top: 60px; bottom: auto; left: 8px; right: 8px; text-align: center; pointer-events: none; }
+    body.touched .hint, body.tb-open .hint { display: none; }
+    #selection { top: auto; right: 8px; bottom: 120px; width: min(320px, calc(100% - 16px)); max-height: 46%; overflow-y: auto; }
+    .room-label { font-size: 10px; padding: 2px 5px; }
+    .room-label b { font-size: 10.5px; }
+    .room-label span { display: none; }
+    .face-label span { display: block; }
+  }
+  /* 가로로 눕힌 폰: 견적 패널을 옆에 고정 */
+  @media (max-width: 900px) and (orientation: landscape) and (max-height: 520px) {
+    body { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); }
+    .panel, body.panel-open .panel { max-height: none; overflow-y: auto; border-top: 0; border-left: 1px solid var(--line); }
+    #panel-toggle { display: none; }
+    .legend, .hint { display: none; }
+    #selection { bottom: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
+  @media print {
+    body { display: block; overflow: visible; height: auto; }
+    .stage, #panel-toggle, .actions, .rates-section { display: none; }
+    .panel { border: 0; overflow: visible; max-height: none !important; }
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<main class="stage" data-al="3D 모델|3D model">
+  <div id="view"></div>
+  <button class="tb-toggle" id="tb-toggle" aria-expanded="false" aria-controls="toolbar"><span aria-hidden="true">☰</span><span lang="ko">보기 설정</span><span lang="en">View options</span></button>
+  <div class="toolbar" id="toolbar" role="toolbar" data-al="보기 설정|View settings">
+    <div class="tb-group" role="group" data-al="언어|Language">
+      <span class="cap-m"><span lang="ko">언어</span><span lang="en">Language</span></span>
+      <button class="tb" data-lang="ko" aria-pressed="true">한국어</button>
+      <button class="tb" data-lang="en" aria-pressed="false">English</button>
+    </div>
+    <div class="tb-group" role="group" data-al="프리셋|Presets">
+      <span class="cap-m"><span lang="ko">보기 방식</span><span lang="en">Presets</span></span>
+      <button class="tb primary" data-preset="stack"><span lang="ko">층별 분리 보기</span><span lang="en">Exploded floors</span></button>
+      <button class="tb" data-preset="house"><span lang="ko">외관 (조립)</span><span lang="en">Exterior (assembled)</span></button>
+      <button class="tb" data-preset="onlyB">Garage</button>
+      <button class="tb" data-preset="onlyG">GF</button>
+      <button class="tb" data-preset="onlyF">1F</button>
+    </div>
+    <div class="tb-group" role="group" data-al="표시|Show">
+      <span class="cap-m"><span lang="ko">표시 항목</span><span lang="en">Show / hide</span></span>
+      <button class="tb" data-toggle="paint" aria-pressed="true"><span lang="ko">도장 구분색</span><span lang="en">Paint colours</span></button>
+      <button class="tb" data-toggle="exploded" aria-pressed="true"><span lang="ko">층 분리</span><span lang="en">Explode</span></button>
+      <button class="tb" data-toggle="ext" aria-pressed="true"><span lang="ko">외벽</span><span lang="en">Ext. walls</span></button>
+      <button class="tb" data-toggle="roof" aria-pressed="false"><span lang="ko">지붕</span><span lang="en">Roof</span></button>
+      <button class="tb" data-toggle="ceil" aria-pressed="false"><span lang="ko">천장</span><span lang="en">Ceilings</span></button>
+      <button class="tb" data-toggle="terrain" aria-pressed="false"><span lang="ko">지형</span><span lang="en">Terrain</span></button>
+      <button class="tb" data-toggle="labels" aria-pressed="true"><span lang="ko">라벨</span><span lang="en">Labels</span></button>
+    </div>
+    <div class="tb-group" role="group" data-al="층 표시|Levels shown">
+      <span><span lang="ko">층</span><span lang="en">Levels</span></span>
+      <button class="tb" data-toggle="levels.B" aria-pressed="true">Garage</button>
+      <button class="tb" data-toggle="levels.G" aria-pressed="true">GF</button>
+      <button class="tb" data-toggle="levels.F" aria-pressed="true">1F</button>
+    </div>
+    <div class="tb-group" role="group" data-al="시점|Camera view">
+      <span><span lang="ko">시점</span><span lang="en">View</span></span>
+      <button class="tb" data-view="iso"><span lang="ko">남동</span><span lang="en">SE</span></button>
+      <button class="tb" data-view="iso2"><span lang="ko">북서</span><span lang="en">NW</span></button>
+      <button class="tb" data-view="top"><span lang="ko">위</span><span lang="en">Top</span></button>
+      <button class="tb" data-view="south">South</button>
+      <button class="tb" data-view="north">North</button>
+      <button class="tb" data-view="east">East</button>
+      <button class="tb" data-view="west">West</button>
+    </div>
+  </div>
+  <ul class="legend" id="legend" data-al="도장 구분 범례|Paint colour legend"></ul>
+  <p class="hint"><span class="hint-mouse"><span lang="ko">드래그: 회전 · 우클릭 드래그: 이동 · 휠: 확대 · 방 클릭: 상세</span><span lang="en">Drag: rotate · Right-drag: pan · Wheel: zoom · Click a room: details</span></span><span class="hint-touch"><span lang="ko">한 손가락: 회전 · 두 손가락: 이동·확대 · 방 탭: 상세</span><span lang="en">One finger: rotate · Two fingers: pan / zoom · Tap a room: details</span></span></p>
+  <div id="selection" hidden aria-live="polite"></div>
+</main>
+
+<aside class="panel" data-al="페인트 견적|Paint estimate">
+  <button id="panel-toggle" aria-expanded="false" aria-controls="panel-body"><span><span lang="ko">견적 보기</span><span lang="en">Estimate</span><b id="toggle-total"></b></span><span class="arrow" aria-hidden="true">▴</span></button>
+  <div id="panel-body">
+  <section>
+    <p class="eyebrow">ARCHITECTS JK · CC Issue 03 · <span lang="ko">1:100 도면 기준</span><span lang="en">from the 1:100 drawings</span></p>
+    <h1>4 Bellara Ave, North Narrabeen</h1>
+    <dl class="kpis">
+      <div class="kpi main"><dt><span lang="ko">예상 금액</span><span lang="en">Estimate</span></dt><dd id="total-cost">–</dd></div>
+      <div class="kpi"><dt><span lang="ko">도장 면적</span><span lang="en">Paint area</span></dt><dd id="total-area">–</dd></div>
+      <div class="kpi"><dt><span lang="ko">페인트</span><span lang="en">Paint</span></dt><dd id="total-litres">–</dd></div>
+    </dl>
+    <table data-al="항목별 합계|Totals by item"><tbody id="lines"></tbody></table>
+    <div class="actions">
+      <button class="btn solid" id="export-csv"><span lang="ko">견적표 복사 (엑셀용)</span><span lang="en">Copy estimate (for Excel)</span></button>
+      <button class="btn" id="reset"><span class="idle"><span lang="ko">기본값</span><span lang="en">Reset</span></span><span class="arm"><span lang="ko">한 번 더 누르면 초기화</span><span lang="en">Press again to reset</span></span></button>
+    </div>
+    <div id="copy-box" class="copy-box" hidden>
+      <p id="copy-msg" class="note" aria-live="polite"></p>
+      <label class="sr" for="copy-text"><span lang="ko">견적표 (탭 구분)</span><span lang="en">Estimate table (tab-separated)</span></label>
+      <textarea id="copy-text" rows="5" readonly></textarea>
+    </div>
+  </section>
+
+  <section class="rates-section">
+    <h2><span lang="ko">단가 · 조건</span><span lang="en">Rates & settings</span> <span class="muted"><span lang="ko">(예시값 — 실제 단가로 수정)</span><span lang="en">(sample values — enter your own)</span></span></h2>
+    <div class="rates">
+      <label class="field"><span><span lang="ko">내벽 $/m²</span><span lang="en">Walls $/m²</span></span><input type="number" inputmode="decimal" min="0" step="0.5" data-rate="wall"></label>
+      <label class="field"><span><span lang="ko">천장 $/m²</span><span lang="en">Ceilings $/m²</span></span><input type="number" inputmode="decimal" min="0" step="0.5" data-rate="ceil"></label>
+      <label class="field"><span><span lang="ko">클래딩 $/m²</span><span lang="en">Cladding $/m²</span></span><input type="number" inputmode="decimal" min="0" step="0.5" data-rate="clad"></label>
+      <label class="field"><span><span lang="ko">이브스 $/m²</span><span lang="en">Eaves $/m²</span></span><input type="number" inputmode="decimal" min="0" step="0.5" data-rate="eaves"></label>
+      <label class="field"><span><span lang="ko">실내 문짝 $/개</span><span lang="en">Internal door $/ea</span></span><input type="number" inputmode="decimal" min="0" step="5" data-rate="door"></label>
+      <label class="field"><span><span lang="ko">현관문 $/개</span><span lang="en">Entry door $/ea</span></span><input type="number" inputmode="decimal" min="0" step="5" data-rate="entry"></label>
+      <label class="field"><span><span lang="ko">도장 횟수</span><span lang="en">Coats</span></span><input type="number" inputmode="numeric" min="1" max="5" step="1" data-param="coats"></label>
+      <label class="field"><span><span lang="ko">도포율 m²/L</span><span lang="en">Coverage m²/L</span></span><input type="number" inputmode="decimal" min="1" step="0.5" data-param="coverage"></label>
+    </div>
+    <h3><span lang="ko">천장고 (단면도 측정값, mm)</span><span lang="en">Ceiling heights (from the sections, mm)</span></h3>
+    <div class="rates">
+      <label class="field"><span>Garage</span><input type="number" inputmode="numeric" min="2000" step="10" data-height="garage"></label>
+      <label class="field"><span><span lang="ko">GF 앞쪽 (RL 9.00)</span><span lang="en">GF front (RL 9.00)</span></span><input type="number" inputmode="numeric" min="2000" step="10" data-height="gfFront"></label>
+      <label class="field"><span><span lang="ko">GF 뒤쪽 (RL 10.00)</span><span lang="en">GF rear (RL 10.00)</span></span><input type="number" inputmode="numeric" min="2000" step="10" data-height="gfRear"></label>
+      <label class="field"><span><span lang="ko">1F 남측벽 천장고 (Bed 02)</span><span lang="en">1F ceiling at south wall (Bed 02)</span></span><input type="number" inputmode="numeric" min="2000" step="10" data-height="ffEastH"></label>
+      <label class="field"><span><span lang="ko">1F 지붕 경사 (m/m)</span><span lang="en">1F roof slope (m/m)</span></span><input type="number" inputmode="decimal" min="0" max="0.6" step="0.005" data-height="ffSlope"></label>
+    </div>
+    <p class="note"><span lang="ko">1F는 스킬리언 지붕을 따라가는 경사 천장입니다. 남측(발코니 쪽)이 가장 낮고 북측(Master Bed 쪽)으로 갈수록 높아집니다.</span><span lang="en">The 1F ceiling is raked, following the skillion roof: lowest at the south (balcony side), rising towards the north (Master Bed).</span></p>
+  </section>
+
+  <section>
+    <h2><span lang="ko">내부 — 방별</span><span lang="en">Interior — by room</span> <span class="muted"><span lang="ko">m² · 체크 해제 시 제외</span><span lang="en">m² · untick to exclude</span></span></h2>
+    <div id="rooms"></div>
+  </section>
+
+  <section>
+    <h2><span lang="ko">외벽 4면</span><span lang="en">Exterior — 4 faces</span> <span class="muted"><span lang="ko">m² · 창·문 공제 후</span><span lang="en">m² · net of openings</span></span></h2>
+    <div id="faces"></div>
+    <p class="note"><span lang="ko">면 이름을 누르면 그 입면을 정면에서 봅니다. 1F 클래딩만 도장이고, GF 렌더와 Garage(석재·렌더, 땅에 묻히는 부분 포함)는 미도장 참고값입니다.</span><span lang="en">Tap a face name to see that elevation. Only the 1F cladding is painted; GF render and Garage (stone / render, including below-ground parts) are unpainted reference values.</span></p>
+  </section>
+
+  <section>
+    <h2><span lang="ko">외부 도장 항목 · 문</span><span lang="en">Exterior paint items & doors</span></h2>
+    <div id="ext"></div>
+  </section>
+
+  <section>
+    <h2><span lang="ko">도면 해석 · 가정</span><span lang="en">Drawing notes & assumptions</span></h2>
+    <ul class="assume">
+      <li><span lang="ko">창·발코니도어는 전부 알루미늄 샷시(미도장). 개구부 면적은 벽에서 공제했습니다. W111·W201·W203·W210은 창호 스케줄대로 바닥~2400 전면 창입니다.</span><span lang="en">All windows and balcony doors are aluminium (no paint). Openings are deducted from walls. W111, W201, W203 and W210 are full height (floor to 2400) as per the window schedule.</span></li>
+      <li><span lang="ko">Architrave 없음, 스커팅·도어프레임은 섀도우 라인(벽과 같은 면) → 별도 항목 없이 벽 면적에 포함. 모델에는 어두운 선으로 표시했습니다.</span><span lang="en">No architraves. Skirting and door frames are shadow-line, flush with the wall → no separate item, included in the wall area. The model shows them as dark lines.</span></li>
+      <li><span lang="ko">욕실(GF Bath, 1F Bath, Ensuite)은 천장만 도장, 벽은 타일로 제외(모델에 줄눈 표시). 세탁실 벽은 도장으로 가정(필요 시 체크 해제).</span><span lang="en">Bathrooms (GF Bath, 1F Bath, Ensuite): ceiling only; walls are tiled and excluded (tile joints shown in the model). Laundry walls are assumed painted (untick if not).</span></li>
+      <li><span lang="ko">외부: Garage·GF는 컬러 렌더(미도장). 석재 월링, Deco 배튼 스크린·가라지 도어, 유리 난간·캐노피, 굴뚝(렌더)도 미도장. 1F 클래딩만 도장. 이브스 도장, Fascia·Gutter·창틀은 Colorbond/파우더코트(미도장).</span><span lang="en">Exterior: Garage and GF are colour render (no paint). Stone walling, Deco batten screens and garage door, glass balustrades and canopy, and the rendered chimney are also unpainted. Only the 1F cladding is painted. Eaves are painted; fascia, gutter and window frames are Colorbond / powdercoat (no paint).</span></li>
+      <li><span lang="ko">클래딩 높이 = 입면도의 AC/CW 경계(앞쪽 RL 11.80, 뒤쪽 RL 13.12)부터 지붕 하부까지. 하부 지붕이 붙는 벽은 지붕 상면부터, 발코니에 면한 벽은 발코니 바닥부터 계산했습니다.</span><span lang="en">Cladding height = from the AC/CW line on the elevations (front RL 11.80, rear RL 13.12) up to the roof underside. Walls above the lower roof start at the roof surface; walls facing the balcony start at the balcony floor.</span></li>
+      <li><span lang="ko">발코니 날개벽·기둥벽은 평면 Wt4, 동측 입면 AC 표기 → 클래딩 양면 도장으로 가정(체크 해제 가능).</span><span lang="en">Balcony wing wall and pier: Wt4 on the plan, AC on the east elevation → assumed cladding painted on both sides (untick to exclude).</span></li>
+      <li><span lang="ko">이브스 = 지붕 외곽선 − 아래층 외벽 외곽선 면적(발코니·Verandah 천장 포함).</span><span lang="en">Eaves = roof outline minus the wall outline below (includes the balcony and verandah ceilings).</span></li>
+      <li><span lang="ko">다운파이프 5개(약 31 m)는 평면의 DP 표시 위치에 넣었고, 재질 표기가 없어 Colorbond(미도장)로 가정했습니다. 지형은 동·서 입면도의 지반선을 따른 근사 경사면이며 견적 수량에는 영향이 없습니다.</span><span lang="en">The five downpipes (about 31 m) sit at the DP marks on the plans; no finish is noted, so they are assumed Colorbond (no paint). The terrain is an approximate slope following the ground lines on the east and west elevations and does not affect the quantities.</span></li>
+      <li><span lang="ko">치수는 PDF 벡터(1:100)에서 측정, 석고보드 두께 제외 도면 치수 기준. 계단 측벽은 근사치(Stair void 50%).</span><span lang="en">Dimensions are measured from the PDF vectors (1:100), drawing dimensions excluding plasterboard. Stair side walls are approximate (stair void at 50%).</span></li>
+      <li><span lang="ko">가구·붙박이장 미반영. Linen·창고 내부는 해당 방 또는 제외로 처리.</span><span lang="en">No furniture or joinery. Linen and store interiors are counted with the adjoining room or excluded.</span></li>
+    </ul>
+  </section>
+  </div>
+</aside>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

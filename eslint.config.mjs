@@ -26,6 +26,8 @@ const eslintConfig = defineConfig([
     "docs/**",
     "api/**",
     "public/viewer/**",
+    // 옮겨 온 원본 사이트 소스(읽기 전용 참고)
+    "reference/**",
   ]),
 ]);
 

@@ -204,7 +204,7 @@ Surface Ledger의 `app.js`, `quote.part`, `style.css`, `page.html`을 기반으�
 
 ## 11. 참고 사이트 비교 (Surface Ledger, 2026-11-27 조사)
 
-`https://bellara-study-4ba.vercel.app` 은 사용자가 같은 Bellara 도면으로 만든 다른 사이트다(소스: `바탕 화면\3D Modeling\4 Bellara Ave\Surface Ledger`). 한 집만 담은 정적 사이트이고, 도면 업로드·자동 분석·저장 기능은 없다. 화면을 직접 눌러 보며 조사했다.
+`https://bellara-study-4ba.vercel.app` 은 사용자가 같은 Bellara 도면으로 만든 다른 사이트다(소스: `reference/surface-ledger`. 2026-11-28에 바탕 화면의 `3D Modeling` 폴더에서 옮겼다). 한 집만 담은 정적 사이트이고, 도면 업로드·자동 분석·저장 기능은 없다. 화면을 직접 눌러 보며 조사했다.
 
 ### 11.1 기능 비교
 
@@ -251,7 +251,7 @@ Surface Ledger의 `app.js`, `quote.part`, `style.css`, `page.html`을 기반으�
 ## 12. Surface Ledger 코드 재사용 방침 (2026-11-28 소스 확인)
 
 ### 12.1 소스 구성
-`바탕 화면\3D Modeling\4 Bellara Ave\Surface Ledger\source`
+`reference/surface-ledger/source` (2026-11-28에 바탕 화면의 `3D Modeling` 폴더에서 옮겼다)
 
 | 파일 | 역할 | 범용 여부 |
 |---|---|---|

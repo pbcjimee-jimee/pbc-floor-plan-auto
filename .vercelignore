@@ -3,6 +3,7 @@ docs/
 eval/
 runner/
 houses/
+reference/
 viewer/node_modules
 **/tests
 .env*

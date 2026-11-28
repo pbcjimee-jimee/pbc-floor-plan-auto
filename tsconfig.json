@@ -41,6 +41,7 @@
     "houses",
     "docs",
     "api",
-    "public/viewer"
+    "public/viewer",
+    "reference"
   ]
 }

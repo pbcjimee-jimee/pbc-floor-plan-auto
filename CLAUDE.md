@@ -24,9 +24,10 @@
 | `generator/` | 파이썬 생성기 `fpgen`. `generator/legacy/`는 고치지 않는다 |
 | `agent-kit/`, `eval/`, `runner/` | 도면 분석 도구·판정·실행기 |
 | `houses/` | 집 원본과 기준 모델(Bellara 기준 파일은 고치지 않는다) |
+| `reference/` | 원본 사이트 소스(bellara-3d, Surface Ledger). 읽기 전용 참고. `reference/README.md` |
 | `out/`, `public/viewer/` | 산출물(git 제외) |
 
-TS·ESLint·Vitest·Tailwind는 앱 폴더만 본다(`viewer/ generator/ agent-kit/ eval/ runner/ out/ houses/ docs/ api/ public/viewer/` 제외).
+TS·ESLint·Vitest·Tailwind는 앱 폴더만 본다(`viewer/ generator/ agent-kit/ eval/ runner/ out/ houses/ docs/ api/ public/viewer/ reference/` 제외).
 
 ## 실행·시험
 
