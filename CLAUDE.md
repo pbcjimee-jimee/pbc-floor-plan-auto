@@ -5,7 +5,7 @@
 
 ## 기술 구성
 
-- Next.js 16.4.3(App Router) · React 19.2.4 · TypeScript 5(strict) · Tailwind 4 · Zod 4 · Vitest 4 · ESLint 9
+- Next.js 16.4.6(App Router) · React 19.2.4 · TypeScript 5(strict) · Tailwind 4 · Zod 4 · Vitest 4 · ESLint 9
 - Supabase(`@supabase/ssr`, `@supabase/supabase-js`, `supabase` CLI). 로컬 Supabase는 Docker, API 포트 56421
 - 파이썬 생성기 서비스(`api/generate.py`, 표준 라이브러리)가 집 원본으로 표시 모델을 만든다. 수량 계산은 생성기 한 곳에서만 한다.
 - 화면은 `viewer/`를 `mount()` 모듈로 빌드해(`public/viewer/`) 그대로 쓴다.
@@ -36,12 +36,14 @@ npm install                 # npm 10(Node 22)에서 오류가 나면: npx npm@11
 npm --prefix viewer install # 뷰어 빌드 의존성
 cp .env.example .env.local  # 값 채우기
 npm run dev                 # 생성기 http://127.0.0.1:8787 + Next http://localhost:3210
+# 가짜 분석: .env.local에 FPA_ANALYSIS_FAKE=1을 두고 npm run dev(Anthropic을 부르지 않음, 고정 자료 tests/fixtures/analysis)
 npm run typecheck
 npm run lint
 npm run test:run            # Vitest(RLS 통합 시험은 Supabase 주소·계정 값이 없으면 건너뛴다)
 npm run test:rls            # RLS 통합 시험만(.env.local의 Supabase 주소·공개 키와 DEV_STAFF_*·DEV_ADMIN_* 계정. service role 없이 돈다. 비활성 사용자 시험만 FPA_TEST_SERVICE_ROLE_KEY가 있을 때)
 npm run seed:dev            # 개발용 Supabase에 admin·staff 시험 계정. 원격이면 -- --allow-remote
 npm run register-house -- <house.json> [--confirmed] [--replace] [--estimate <estimate.json>]  # 집 등록(DEV_ADMIN_* 로그인, RLS). 같은 meta.id가 있으면 --replace로 고친다. --estimate와 --replace를 함께 쓰면 단가는 두고 옵션 항목(items)만 바꾼다
+npm run analysis:collect -- <세션 ID> [--name <파일 이름>]  # 이미 끝난 실제 분석 세션에서 결과만 받아 집을 만든다(개발용, 실제 API를 부른다)
 npm run test:py             # 파이썬 시험 전부(generator·agent-kit·eval·runner·api)
 npm run build               # prebuild가 build:viewer를 먼저 돌린다
 npm run verify              # typecheck → lint → test:run → test:py → build(build:viewer 포함)
@@ -57,4 +59,4 @@ npm run verify              # typecheck → lint → test:run → test:py → bu
 ## 사용자 승인이 필요한 일
 
 프로덕션 DB 적용, Vercel 환경변수·도메인 변경, 데이터 영구 삭제, push·배포, 새 의존성 추가.
-실제 Supabase·Vercel 프로젝트는 5단계 전까지 만들거나 건드리지 않는다.
+개발용 Supabase 프로젝트 `Floor Plan Auto (dev)`(ref `yacuptcsmbkwaintubyo`)만 쓴다. 다른 Supabase 프로젝트(다른 앱의 운영 DB 포함)는 건드리지 않는다. 운영용 Supabase·Vercel 프로젝트는 5단계에서 만든다.

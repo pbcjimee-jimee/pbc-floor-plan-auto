@@ -41,7 +41,7 @@ bash 명령은 셸 상태를 이어 가지 않을 수 있다. `FPGEN_PATH`는 �
 |---|---|
 | `house.json` | 집 원본. `house-format.md`의 format 1. `fp_validate.py`를 통과해야 한다 |
 | `review.json` | 확인 항목 목록(7절) |
-| `sheets/sheets.json` | 장 목록(`fp_sheets.py` 출력) |
+| `sheets/sheets.json` | 장 목록. `fp_sheets.py` 출력에서 종류를 확정하고, 층별 평면 장에 `level`·`toHouse`를 더한 것(5.2절) |
 | `sheets/page-NN.png` | 장별 미리보기(NN은 두 자리 페이지 번호) |
 | `log.md` | 무엇을 어느 도면에서 어떻게 읽었는지(8절) |
 
@@ -58,6 +58,8 @@ python /mnt/session/uploads/tools/fp_sheets.py /mnt/session/uploads/drawings/pla
 ```
 
 페이지마다 `{page, width, height, title_text, kind, confidence, segments}`가 나온다. `kind`는 `plan | elevation | section | schedule | site | roof | cover | other` 추정값이다. `confidence`가 낮거나 `title_text`가 비면 미리보기 이미지를 보고 직접 정한다. `segments`(선 개수)가 아주 적은 장은 그림이 래스터 이미지일 수 있다(선 추출이 안 됨).
+
+이 출력은 시작점이다. 종류를 확정하면 `kind`를 고치고, 층별 평면 장에는 좌표를 정한 뒤 `level`과 `toHouse`를 더해 같은 파일에 다시 쓴다(5.2절 "장 목록에 적기"). 파일은 장 목록 배열 그대로 둔다.
 
 ### fp_extract.py — 선과 글자
 
@@ -99,30 +101,42 @@ python /mnt/session/uploads/tools/fp_render.py plans.pdf --page 9 --clip ... --r
 FPGEN_PATH=/mnt/session/uploads/generator python /mnt/session/uploads/tools/fp_validate.py /mnt/session/outputs/house.json
 ```
 
+장 목록을 함께 주면 평면 장의 층과 좌표 변환도 본다(5.2절).
+
+```sh
+FPGEN_PATH=/mnt/session/uploads/generator python /mnt/session/uploads/tools/fp_validate.py /mnt/session/outputs/house.json --sheets /mnt/session/outputs/sheets/sheets.json
+```
+
 종료 코드 0이면 통과다. 출력에서 읽을 것:
 - **오류 목록** — 겹치는 방, 맞는 벽이 없거나 둘 이상인 개구부, 벽보다 넓은 개구부 등. 메시지에 방·개구부 ID가 있다.
 - **층별 방 목록과 천장 면적·도장 벽 면적** — 방 크기를 도면 치수와 대조한다. 도장 벽 면적이 0이거나 비정상적으로 큰 방은 경계가 틀렸을 가능성이 높다.
 - **종류별 개구부 개수** — 창호표 수량과 대조한다.
 - **분류별 합계와 장부 점검** — 음수 면적, 욕실 벽이 도장 벽에 들어간 경우 등.
+- **도면 장 점검**(`--sheets`를 줬을 때) — 방이 있는 층마다 `level`이 그 층인 평면 장이 있는지, `toHouse`가 숫자이고 `scale > 0`인지, 그 층 방 직사각형을 `toHouse`의 역변환으로 쪽 좌표로 되돌렸을 때 모두 쪽 안에 드는지 본다. 쪽 밖으로 나가면 오류다(변환이 틀렸다). 층별로 되돌린 방 범위(pt)와 쪽 넓이 대비 방 넓이가 나온다. 방 넓이가 쪽 넓이의 0.5%보다 작으면 축척을 의심하라는 경고, 같은 층 평면 장이 둘 이상이거나 `toHouse`가 없으면 경고다. 쪽 안에 든다고 맞는 것은 아니다. 아래 겹쳐 보기 그림으로 벽선과 맞는지 본다.
 
-사용법 오류와 집 원본 오류는 종료 코드 1이다. `--strict`를 주면 장부 점검 경고가 있어도 1로 끝난다. 끝내기 전에 `--strict`로도 돌려 경고를 읽고, 고칠 수 있는 것은 고치고 고칠 수 없는 것은 `review.json`에 적는다. `--json`을 주면 같은 내용을 JSON으로 낸다. 생성기를 직접 돌려 표시 모델을 볼 수도 있다: `cd /mnt/session/uploads/generator && python -m fpgen /mnt/session/outputs/house.json -o /workspace/x/model.json`.
+사용법 오류, 집 원본 오류, 도면 장 점검 오류는 종료 코드 1이다. `--strict`를 주면 장부·도면 장 점검 경고가 있어도 1로 끝난다. 끝내기 전에 `--strict`로도 돌려 경고를 읽고, 고칠 수 있는 것은 고치고 고칠 수 없는 것은 `review.json`에 적는다. `--json`을 주면 같은 내용을 JSON으로 낸다. 생성기를 직접 돌려 표시 모델을 볼 수도 있다: `cd /mnt/session/uploads/generator && python -m fpgen /mnt/session/outputs/house.json -o /workspace/x/model.json`.
 
 ### 겹쳐 보기(직접 만드는 검산 그림)
 
-방 직사각형을 도면 위에 그려 보면 틀린 경계가 바로 보인다. PyMuPDF로 짧은 스크립트를 만든다.
+방 직사각형을 도면 위에 그려 보면 틀린 경계가 바로 보인다. 앱도 같은 방법으로 직원에게 겹쳐 보기를 보여 주므로, 이 그림이 맞으면 `sheets.json`의 `toHouse`도 맞다. PyMuPDF로 짧은 스크립트를 만든다.
 
 ```python
 import fitz, json
 h = json.load(open('/mnt/session/outputs/house.json'))
+sheets = json.load(open('/mnt/session/outputs/sheets/sheets.json'))
+sh = next(s for s in sheets if s.get('kind') == 'plan' and s.get('level') == LEVEL)
+t = sh['toHouse']  # 쪽 → 집: x = scale × pt_x + dx, z = scale × pt_y + dz
+back = lambda x, z: ((x - t['dx']) / t['scale'], (z - t['dz']) / t['scale'])  # 집 → 쪽
 doc = fitz.open('/mnt/session/uploads/drawings/plans.pdf')
-page = doc[PAGE - 1]
+page = doc[sh['page'] - 1]
 for r in h['rooms']:
     if r['level'] != LEVEL: continue
     for x, z, X, Z in r['rects']:
-        # 이 장의 좌표 = 집 좌표를 이 장으로 옮긴 값(5.2절의 장별 변환)
-        page.draw_rect(fitz.Rect(x + DX, z + DY, X + DX, Z + DY), color=(1, 0, 0), width=0.8)
+        page.draw_rect(fitz.Rect(*back(x, z), *back(X, Z)), color=(1, 0, 0), width=0.8)
 page.get_pixmap(clip=fitz.Rect(...), matrix=fitz.Matrix(3, 3)).save('/workspace/x/overlay.png')
 ```
+
+방 하나만 빨리 볼 때는 그 방 직사각형을 `back`으로 쪽 좌표로 되돌리고 사방에 같은 여유(예: 10 pt)를 더해 `fp_render.py --clip`으로 그린다. 벽 중심선이 이미지 가장자리에서 그 여유만큼 안쪽에 있어야 한다.
 
 ## 5. 작업 순서
 
@@ -131,6 +145,7 @@ page.get_pixmap(clip=fitz.Rect(...), matrix=fitz.Matrix(3, 3)).save('/workspace/
 1. `fp_sheets.py`로 장 목록을 만들고, 모든 페이지의 미리보기를 `sheets/page-NN.png`로 만든다(`fp_render.py --page N --out /mnt/session/outputs/sheets/page-NN.png`, 격자 없이).
 2. 표제란의 도면 번호와 제목으로 종류를 확정한다. 도면 번호 체계는 회사마다 다르다(예: `A-101`, `CC-11`처럼 머리글자와 번호). 번호보다 제목(GROUND FLOOR PLAN, NORTH ELEVATION, SECTION A, WINDOW SCHEDULE 등)을 믿는다.
 3. 흔한 구성: 표지, 배치도·벽 종류표, 층별 평면, 지붕 평면, 입면 4장, 단면 여러 장, 창호표, 기타(에너지 평가 등). 필요한 장만 자세히 읽는다. 표지나 에너지 평가 장은 거의 볼 필요가 없지만, 주기(notes)에 치수 기준이 적혀 있을 수 있다.
+4. 확정한 종류를 `sheets.json`의 `kind`에 고쳐 쓴다. 층별 평면 장마다 그 장이 그리는 층을 정해 둔다. 이 층 번호가 나중에 `levels`의 위치(0부터)가 되고, 5.2절에서 `level`로 적는다. 지붕 평면, 배치도, 부분 확대 평면은 층 평면이 아니다.
 
 ### 5.2 축척·그리드·좌표 — 가장 중요한 결정
 
@@ -140,7 +155,21 @@ page.get_pixmap(clip=fitz.Rect(...), matrix=fitz.Matrix(3, 3)).save('/workspace/
 
 **그리드.** `--gridlines`로 긴 선 후보를 찾고, 확대 이미지에서 끝의 번호 원(1, 2, 3… / A, B, C…)을 읽는다. 그리드 번호는 여러 장을 같은 좌표계로 맞추는 기준점이다.
 
-**장마다 따로 맞춘다.** 층별 평면이 같은 페이지 위치에 그려져 있다는 보장이 없다. 다른 층 평면에서 같은 그리드 번호의 선을 찾아 기준 장과의 차이(DX, DY)를 구하고, 축척이 다르면 배율도 구한다. 장마다 `기준 좌표 = 이 장 좌표 × s + (DX, DY)`를 `log.md`에 적는다. 그리드가 없으면 외벽 모서리처럼 층 사이에 같은 자리인 점 두 개로 맞추고 `review.json`에 `check`로 남긴다.
+**장마다 따로 맞춘다.** 층별 평면이 같은 페이지 위치에 그려져 있다는 보장이 없다. 다른 층 평면에서 같은 그리드 번호의 선을 찾아 기준 장과의 차이(DX, DY)를 구하고, 축척이 다르면 배율도 구한다. 장마다 `기준 좌표 = 이 장 좌표 × s + (DX, DY)`를 `log.md`에 적는다. 그 장에서 읽은 숫자는 이 식으로 바꾼 뒤에 집 원본에 쓴다. 그리드가 없으면 외벽 모서리처럼 층 사이에 같은 자리인 점 두 개로 맞추고 `review.json`에 `check`로 남긴다.
+
+**장 목록에 적기.** 직원은 앱에서 층마다 그 층 평면 도면 위에 방 직사각형을 겹쳐 그려 벽선과 맞는지 확인한다. 그러려면 어느 쪽이 어느 층인지와 그 쪽의 좌표가 집 원본 좌표와 어떻게 대응하는지가 필요하다. `sheets.json`의 층별 평면 장 항목에 두 값을 더한다.
+
+- `level`: 그 장이 그리는 층 번호(집 원본 `levels`의 위치, 0부터).
+- `toHouse`: `{"scale": s, "dx": DX, "dz": DY}`. 쪽 좌표(pt)를 집 원본 좌표(도면 단위)로 바꾸는 식 `x = scale × pt_x + dx`, `z = scale × pt_y + dz`다. 위의 장별 변환과 같은 값이다. 기준 장처럼 방 좌표를 그 장의 pt 그대로 쓴 장은 `{"scale": 1, "dx": 0, "dz": 0}`, 그리드를 맞춰 옮긴 장은 그 이동량, 축척이 다른 장은 그 배율(기준 장 1 m의 pt ÷ 이 장 1 m의 pt)이다.
+
+```json
+{"page": 5, "width": 1190.6, "height": 841.9, "title_text": "…", "kind": "plan", "confidence": 0.9, "segments": 4210,
+ "level": 1, "toHouse": {"scale": 1, "dx": -12.5, "dz": 3.0}}
+```
+
+- 한 층에 평면 장 하나만 `level`을 준다(그 층 전체가 그려진 장). 부분 확대 평면, 지붕 평면, 배치도에는 `level`·`toHouse`를 적지 않는다.
+- 이 식으로 적을 수 없는 층(한 층이 여러 장에 나뉘어 그려졌거나, 평면이 회전돼 축이 맞지 않는 경우)은 대표 장에 `level`만 적고 `toHouse`는 빼며, `review.json`에 그 층(`where.level`)과 이유를 `check`로 적는다.
+- 검산: `fp_validate.py --sheets`가 층마다 방을 쪽 좌표로 되돌려 쪽 안에 드는지 본다(4절). 통과하면 4절의 겹쳐 보기 그림을 층마다 만들어 방 경계가 그 장의 벽선 위에 놓이는지 눈으로 본다.
 
 **coords.** `unitsPerMetre`는 위에서 구한 값. `originX`, `originZ`는 집 왼쪽 위 근처 그리드 교점 같은 알아보기 쉬운 점. `baseRL`은 가장 낮은 방 바닥 RL 근처의 정수. `facing`은 북쪽 화살표로 정한다. 북쪽이 페이지 위쪽이면 `{"-z":"N","+z":"S","-x":"W","+x":"E"}`이다. 화살표가 기울어 있으면 가장 가까운 방위로 정하고 `review.json`에 적는다.
 
@@ -201,7 +230,7 @@ page.get_pixmap(clip=fitz.Rect(...), matrix=fitz.Matrix(3, 3)).save('/workspace/
 ### 5.9 검산하고 고치기
 
 1. `fp_validate.py`를 돌려 오류를 모두 없앤다. 오류는 하나씩 메시지의 ID를 따라 고친다. 개구부 오류는 대개 `p`가 방 경계 값과 다르거나 `c`가 벽 구간 밖에 있는 경우다.
-2. 층마다 겹쳐 보기 그림을 만들어 방 경계가 벽 중심선에 맞는지 본다.
+2. `--sheets`를 함께 줘서 평면 장의 `level`·`toHouse`를 검산하고, 층마다 겹쳐 보기 그림(`toHouse`를 쓰는 4절 스크립트)을 만들어 방 경계가 벽 중심선에 맞는지 본다.
 3. 창호표 번호별로 배치 개수를 대조한 표를 `log.md`에 적는다.
 4. 도면에 적힌 치수(방 치수, 전체 길이, 면적 표)를 계산값과 대조한다. 방 치수가 적혀 있으면 적어도 큰 방 몇 개는 대조한다.
 5. 출력의 층별 도장 벽 면적과 천장 면적을 보고 이상한 방(0, 음수, 같은 크기 방끼리 큰 차이)을 다시 본다.
@@ -250,19 +279,20 @@ page.get_pixmap(clip=fitz.Rect(...), matrix=fitz.Matrix(3, 3)).save('/workspace/
 
 - 장 목록 표: 페이지, 도면 번호, 제목, 종류.
 - 장별 축척과 근거: 표기 축척, 대조한 치수(적힌 값 mm와 잰 pt 거리), 구한 `unitsPerMetre`.
-- 장별 좌표 변환(기준 장과의 DX, DY, 배율)과 맞춘 그리드 번호.
+- 장별 좌표 변환(기준 장과의 DX, DY, 배율)과 맞춘 그리드 번호. 평면 장의 값은 `sheets.json`의 `toHouse`와 같아야 한다.
 - 층별 바닥 RL과 근거, 천장고와 근거.
 - 벽 중심선 x·z 값 목록.
 - 창호표 대조 표: 번호, 창호표 수량, 층별 배치 개수.
 - 외벽 마감·지붕·지형을 어느 장에서 읽었는지.
-- 마지막 `fp_validate.py` 결과 요약(종료 코드, 층별 합계).
+- 마지막 `fp_validate.py --sheets` 결과 요약(종료 코드, 층별 합계, 도면 장 점검).
 
 ## 9. 마치기 전 점검
 
-- [ ] `/mnt/session/outputs/house.json`이 있고 `fp_validate.py`가 종료 코드 0으로 끝난다.
+- [ ] `/mnt/session/outputs/house.json`이 있고 `fp_validate.py --sheets /mnt/session/outputs/sheets/sheets.json`이 종료 코드 0으로 끝난다.
 - [ ] 평면에 이름이 적힌 방이 모두 들어 있다(복도·수납 포함).
 - [ ] 창호표의 모든 창·문이 번호별 수량만큼 배치됐다.
 - [ ] 단면·입면이 있으면 천장고와 외벽·지붕을 그 도면에서 읽었다. 없으면 비워 두고 적었다.
 - [ ] 가정한 값이 모두 `review.json`에 있다.
 - [ ] `sheets/`에 장 목록과 장별 미리보기가 있다.
+- [ ] 방이 있는 층마다 `sheets.json`의 평면 장 하나에 `level`과 `toHouse`가 있고, 겹쳐 보기 그림에서 방이 벽선에 맞는다. `toHouse`를 적지 못한 층은 이유가 `review.json`에 있다.
 - [ ] `log.md`에 장 목록, 축척 근거, 좌표 변환, 창호표 대조 표가 있다.

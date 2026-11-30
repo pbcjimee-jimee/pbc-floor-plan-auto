@@ -8,12 +8,16 @@ type DbResult = { data: unknown; error: unknown }
 const fake = vi.hoisted(() => ({
   signedIn: true,
   result: { data: null, error: null } as DbResult,
+  /** 차례로 돌려줄 결과(비면 result). 한 action이 DB를 여러 번 부를 때 쓴다. */
+  results: [] as DbResult[],
   calls: [] as Call[],
   tables: [] as string[],
   generateModel: vi.fn(),
   requireUser: vi.fn(),
   createClient: vi.fn(),
   revalidatePath: vi.fn(),
+  createSignedUrls: vi.fn(),
+  buckets: [] as string[],
 }))
 
 vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({ get: () => undefined })) }))
@@ -25,8 +29,9 @@ vi.mock('@/lib/generator/client', async (importOriginal) => ({
   generateModel: fake.generateModel,
 }))
 
-import { createHouse, getHouse, listHouses, previewModel, saveHouse } from '@/lib/actions/houses'
+import { createHouse, getHouse, getSheetPreviewUrls, listHouses, previewModel, saveHouse } from '@/lib/actions/houses'
 import { emptyEstimate } from '@/lib/houses/estimate'
+import { emptyReview } from '@/lib/houses/review'
 
 const ID = '3f2b8c1e-9a4d-4c2b-8e1f-2a3b4c5d6e7f'
 const UPDATED = '2026-11-28T03:00:00.000Z'
@@ -61,7 +66,7 @@ function queryBuilder() {
     }
   }
   builder.then = (resolve: (value: DbResult) => unknown, reject: (reason: unknown) => unknown) =>
-    Promise.resolve(fake.result).then(resolve, reject)
+    Promise.resolve(fake.results.shift() ?? fake.result).then(resolve, reject)
   return builder
 }
 
@@ -77,15 +82,27 @@ beforeEach(() => {
   fake.calls = []
   fake.tables = []
   fake.result = { data: null, error: null }
+  fake.results = []
   fake.requireUser.mockImplementation(async () => {
     if (!fake.signedIn) throw new Error('NEXT_REDIRECT:/login?reason=session')
     return { id: 'user-1', email: 'staff@example.test', role: 'staff' }
   })
+  fake.buckets = []
   fake.createClient.mockImplementation(async () => ({
     from: (table: string) => {
       fake.tables.push(table)
       return queryBuilder()
     },
+    storage: {
+      from: (bucket: string) => {
+        fake.buckets.push(bucket)
+        return { createSignedUrls: fake.createSignedUrls }
+      },
+    },
+  }))
+  fake.createSignedUrls.mockImplementation(async (paths: string[], seconds: number) => ({
+    data: paths.map((path) => ({ path, signedUrl: `https://storage.test/${path}?e=${seconds}`, signedURL: null, error: null })),
+    error: null,
   }))
   fake.generateModel.mockResolvedValue({ ok: true, data: generated })
 })
@@ -155,6 +172,70 @@ describe('saveHouse', () => {
   })
 })
 
+describe('saveHouse의 확인 표시(resolved)', () => {
+  const storedReview = {
+    items: [
+      { id: 'R1', severity: 'check', where: { level: 0 }, message: { ko: '저장된 문구 1', en: 'Stored 1' } },
+      { id: 'R2', severity: 'site', where: {}, message: { ko: '저장된 문구 2' } },
+    ],
+    resolved: { R2: true },
+  }
+
+  it('저장된 항목은 그대로 두고 resolved만 바꾼다(없는 id는 버린다)', async () => {
+    fake.results = [{ data: { review: storedReview }, error: null }, { data: [summaryRow], error: null }]
+    const result = await saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft', resolved: ['R1', 'R9'] })
+    expect(result.ok).toBe(true)
+    expect(fake.tables).toEqual(['houses', 'houses'])
+    expect(fake.calls.map((c) => c.method)).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
+    expect(callArgs('select')).toEqual(['review'])
+    const [payload] = callArgs('update') as [{ review: unknown }]
+    expect(payload.review).toEqual({ items: storedReview.items, resolved: { R1: true } })
+  })
+
+  it('클라이언트가 항목 문구나 review를 섞어 보내도 저장된 문구를 쓴다', async () => {
+    fake.results = [{ data: { review: storedReview }, error: null }, { data: [summaryRow], error: null }]
+    const forged = {
+      source,
+      estimate: emptyEstimate(),
+      status: 'draft' as const,
+      resolved: ['R2'],
+      review: { items: [{ id: 'R1', severity: 'check', where: {}, message: { ko: '<img src=x onerror=alert(1)>' } }], resolved: {} },
+      items: [{ id: 'R3', severity: 'check', where: {}, message: { ko: '끼워 넣은 항목' } }],
+    }
+    const result = await saveHouse(ID, forged)
+    expect(result.ok).toBe(true)
+    const [payload] = callArgs('update') as [{ review: unknown }]
+    expect(payload.review).toEqual({ items: storedReview.items, resolved: { R2: true } })
+    expect(JSON.stringify(payload)).not.toMatch(/onerror|끼워 넣은/)
+  })
+
+  it('resolved를 주지 않으면 review를 읽지도 update에 넣지도 않는다', async () => {
+    fake.result = { data: [summaryRow], error: null }
+    await saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft' })
+    expect(fake.calls.map((c) => c.method)).toEqual(['update', 'eq', 'select'])
+    const [payload] = callArgs('update') as [Record<string, unknown>]
+    expect(payload).not.toHaveProperty('review')
+  })
+
+  it('집이 없으면(review를 읽어 0행) update하지 않고 not_found', async () => {
+    fake.results = [{ data: null, error: null }]
+    const result = await saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft', resolved: ['R1'] })
+    expect(result.ok === false && result.error.code).toBe('not_found')
+    expect(fake.calls.some((c) => c.method === 'update')).toBe(false)
+  })
+
+  it.each([
+    ['글자가 아닌 id', [1]],
+    ['빈 id', ['']],
+    ['상한을 넘는 수', Array.from({ length: 301 }, (_, i) => `R${i}`)],
+  ])('%s는 validation이고 DB를 부르지 않는다', async (_name, resolved) => {
+    const input = { source, estimate: emptyEstimate(), status: 'draft', resolved }
+    const result = await saveHouse(ID, input as unknown as Parameters<typeof saveHouse>[1])
+    expect(result.ok === false && result.error.fields).toContain('resolved')
+    expect(fake.createClient).not.toHaveBeenCalled()
+  })
+})
+
 describe('생성기가 거부하면(Review Focus 3)', () => {
   const message = '방 bed1: 천장 높이(ceiling.rl 5.9)가 바닥(rl 6)보다 높아야 합니다'
 
@@ -192,6 +273,7 @@ describe('로그인하지 않으면', () => {
     ['createHouse', () => createHouse(source)],
     ['previewModel', () => previewModel(source)],
     ['saveHouse', () => saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft' })],
+    ['getSheetPreviewUrls', () => getSheetPreviewUrls(ID)],
   ])('%s는 DB와 생성기를 부르지 않는다', async (_name, run) => {
     fake.signedIn = false
     await expect(run()).rejects.toThrow('NEXT_REDIRECT')
@@ -236,9 +318,37 @@ describe('getHouse', () => {
         source,
         model: generated,
         estimate: emptyEstimate(),
+        review: emptyReview(),
+        sheets: [],
       },
     })
     expect(callArgs('eq')).toEqual(['id', ID])
+    const [columns] = callArgs('select') as [string]
+    expect(columns.split(', ')).toContain('review')
+    expect(columns.split(', ')).toContain('sheets')
+  })
+
+  it('review는 parseReview, sheets는 parseSheets를 거쳐 돌려준다', async () => {
+    const review = {
+      items: [
+        { id: 'R1', severity: 'check', where: { level: 0, room: 'bed1' }, message: { ko: '확인' }, sheet: 'A-01' },
+        { id: 'R2', severity: 'nope', where: {}, message: { ko: '버림' } },
+      ],
+      resolved: { R1: true, R9: true },
+    }
+    const sheets = [
+      { page: 2, kind: 'plan', title_text: 'A-01 | PLAN', width: 1191, height: 842, level: 0 },
+      { page: 0, kind: 'plan', title: '틀린 쪽', width: 1, height: 1 },
+    ]
+    fake.result = { data: { ...summaryRow, source, model: generated, estimate: {}, review, sheets }, error: null }
+    const result = await getHouse(ID)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.review).toEqual({
+      items: [{ id: 'R1', severity: 'check', where: { level: 0, room: 'bed1' }, message: { ko: '확인' }, sheet: 'A-01' }],
+      resolved: { R1: true },
+    })
+    expect(result.data.sheets).toEqual([{ page: 2, kind: 'plan', title: 'A-01 | PLAN', width: 1191, height: 842, level: 0 }])
   })
 
   it('없으면 not_found, uuid가 아니면 DB를 부르지 않는다', async () => {
@@ -288,6 +398,70 @@ describe('previewModel', () => {
   it('생성만 하고 DB를 부르지 않는다', async () => {
     const result = await previewModel(source)
     expect(result).toEqual({ ok: true, data: generated })
+    expect(fake.createClient).not.toHaveBeenCalled()
+  })
+})
+
+describe('getSheetPreviewUrls', () => {
+  const sheet = (page: number, preview?: string) => ({ page, kind: 'plan', title: `P${page}`, width: 1191, height: 842, ...(preview ? { preview } : {}) })
+
+  it('그 집 경로의 미리보기만 previews 버킷에서 1시간짜리로 서명하고, preview 없는 장은 뺀다', async () => {
+    const sheets = [
+      sheet(1, `${ID}/page-01.png`),
+      sheet(2),
+      sheet(3, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/page-03.png'),
+      sheet(4, `${ID}/../other/page-04.png`),
+      sheet(5, `${ID}/sub/page-05.png`),
+      sheet(6, `x${ID}/page-06.png`),
+      sheet(7, `${ID}/page-07.png`),
+    ]
+    fake.result = { data: { id: ID, sheets }, error: null }
+
+    const result = await getSheetPreviewUrls(ID)
+
+    expect(result).toEqual({
+      ok: true,
+      data: [
+        { page: 1, url: `https://storage.test/${ID}/page-01.png?e=3600` },
+        { page: 7, url: `https://storage.test/${ID}/page-07.png?e=3600` },
+      ],
+    })
+    expect(fake.buckets).toEqual(['previews'])
+    expect(fake.createSignedUrls).toHaveBeenCalledWith([`${ID}/page-01.png`, `${ID}/page-07.png`], 3600)
+    expect(callArgs('eq')).toEqual(['id', ID])
+  })
+
+  it('미리보기가 없으면 Storage를 부르지 않고 빈 목록', async () => {
+    fake.result = { data: { id: ID, sheets: [sheet(1), sheet(2)] }, error: null }
+    expect(await getSheetPreviewUrls(ID)).toEqual({ ok: true, data: [] })
+    expect(fake.createSignedUrls).not.toHaveBeenCalled()
+  })
+
+  it('서명하지 못한 장은 빠지고, Storage 오류면 실패다', async () => {
+    fake.result = { data: { id: ID, sheets: [sheet(1, `${ID}/page-01.png`), sheet(2, `${ID}/page-02.png`)] }, error: null }
+    fake.createSignedUrls.mockResolvedValueOnce({
+      data: [
+        { path: `${ID}/page-01.png`, signedUrl: 'https://storage.test/1', signedURL: null, error: null },
+        { path: `${ID}/page-02.png`, signedUrl: null, signedURL: null, error: 'Object not found' },
+      ],
+      error: null,
+    })
+    expect(await getSheetPreviewUrls(ID)).toEqual({ ok: true, data: [{ page: 1, url: 'https://storage.test/1' }] })
+
+    fake.result = { data: { id: ID, sheets: [sheet(1, `${ID}/page-01.png`)] }, error: null }
+    fake.createSignedUrls.mockResolvedValueOnce({ data: null, error: new Error('down') })
+    const failed = await getSheetPreviewUrls(ID)
+    expect(failed.ok === false && failed.error.code).toBe('internal')
+  })
+
+  it('없는 집은 not_found, uuid가 아니면 DB를 부르지 않는다', async () => {
+    fake.result = { data: null, error: null }
+    const missing = await getSheetPreviewUrls(ID)
+    expect(missing.ok === false && missing.error.code).toBe('not_found')
+
+    vi.clearAllMocks()
+    const invalid = await getSheetPreviewUrls('../x')
+    expect(invalid.ok === false && invalid.error.code).toBe('validation')
     expect(fake.createClient).not.toHaveBeenCalled()
   })
 })

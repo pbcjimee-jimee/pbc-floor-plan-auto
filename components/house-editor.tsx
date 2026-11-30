@@ -16,6 +16,8 @@ import {
 import { saveHouse } from '@/lib/actions/houses'
 import type { RenderModel } from '@/lib/generator/client'
 import type { Estimate } from '@/lib/houses/estimate'
+import type { Review } from '@/lib/houses/review'
+import type { Sheet } from '@/lib/houses/sheets'
 import type { ViewState } from '@/lib/houses/view'
 import type { Lang } from '@/lib/i18n'
 import type { HouseStatus, Json } from '@/lib/supabase/database.types'
@@ -23,9 +25,11 @@ import { Icon } from './icons'
 import { StatusBadge } from './status-badge'
 import { ViewerHost, type ViewerHandle, type ViewerHostText } from './viewer-host'
 
-// 집 화면의 틀: 집 줄(목록으로, 제목, 상태, 탭, 저장) + 수정·공유 패널 자리 + 뷰어.
-// 작업 6(수정 패널)과 작업 7(공유 패널)은 editPanel·sharePanel 자리에 클라이언트 컴포넌트를 넣고,
-// 편집 상태가 필요하면 useHouseEditor()로 읽고 바꾼다.
+// 집 화면의 틀: 집 줄(목록으로, 제목, 상태, 탭, 저장) + 패널 자리 + 뷰어.
+// 패널 자리(위에서부터): reviewPanel(확인할 항목) → sharePanel(공유 링크) → editPanel(천장고 수정) →
+// sourcePanel(방·개구부 수정, 4단계 작업 E) → overlayPanel(도면 겹쳐 보기, 4단계 작업 E).
+// 각 자리에는 클라이언트 컴포넌트를 넣고, 편집 상태가 필요하면 useHouseEditor()로 읽고 바꾼다.
+// 확인 표시(review.resolved)도 편집 상태다: 바꾸면 저장 버튼이 켜지고, 저장할 때 resolved id 목록만 보낸다.
 
 export type HouseEditorText = {
   back: string
@@ -45,6 +49,8 @@ export type HouseEditorText = {
   revert: string
   saveFailed: string
   leaveConfirm: string
+  /** 초안을 확인 완료로 저장할 때 남은 항목이 있으면 묻는 글. {n}에 남은 수가 들어간다. */
+  confirmRemaining: string
 }
 
 export type EditableHouse = {
@@ -55,6 +61,8 @@ export type EditableHouse = {
   source: Json
   model: RenderModel
   estimate: Estimate
+  review: Review
+  sheets: Sheet[]
 }
 
 export type HouseEditorContextValue = {
@@ -63,9 +71,17 @@ export type HouseEditorContextValue = {
   source: Json
   model: RenderModel
   estimate: Estimate
+  /** 확인할 항목. items는 서버에 저장된 것, resolved는 지금 화면의 확인 표시(저장 전 포함). */
+  review: Review
+  /** 도면 장 목록(getHouse가 준 것, 이 화면에서는 바꾸지 않는다). */
+  sheets: Sheet[]
   dirty: boolean
-  /** 뷰어 핸들(setView·getView 등). 뷰어가 올라가기 전과 다시 올리는 동안에는 null. */
+  /** 뷰어 핸들(setView·getView·focus 등). 뷰어가 올라가기 전과 다시 올리는 동안에는 null. */
   viewer: RefObject<ViewerHandle | null>
+  /** 뷰어를 감싼 요소. 패널에서 뷰어로 스크롤할 때 쓴다. */
+  viewerBox: RefObject<HTMLDivElement | null>
+  /** 항목 하나의 확인 표시를 바꾼다(없는 id는 무시). */
+  setResolved(id: string, done: boolean): void
   /** 견적 설정을 바꾼다. 뷰어에도 넣는다(뷰어 안에서 바뀐 것은 자동으로 들어온다). */
   updateEstimate(estimate: Estimate): void
   /** 고친 집 원본과 previewModel로 만든 모델을 함께 바꾼다. 뷰어는 보기 상태를 이어 다시 올라간다. */
@@ -93,6 +109,11 @@ function canonical(value: unknown): string {
   })
 }
 
+// 확인 표시 비교용 글자(id 순서와 무관).
+function resolvedKey(resolved: Record<string, true>): string {
+  return Object.keys(resolved).sort().join('\n')
+}
+
 type SaveState = { kind: 'idle' } | { kind: 'saved' } | { kind: 'error'; message: string }
 
 const buttonBase =
@@ -105,8 +126,11 @@ export function HouseEditor({
   lang,
   text,
   viewerText,
+  reviewPanel,
   editPanel,
   sharePanel,
+  sourcePanel,
+  overlayPanel,
 }: {
   house: EditableHouse
   view: ViewState
@@ -117,6 +141,12 @@ export function HouseEditor({
   editPanel?: ReactNode
   /** 작업 7: 공유 링크 패널. */
   sharePanel?: ReactNode
+  /** 4단계 작업 C: 확인할 항목 패널. */
+  reviewPanel?: ReactNode
+  /** 4단계 작업 E: 방·개구부·외벽 마감 수정 패널(지금은 비어 있다). */
+  sourcePanel?: ReactNode
+  /** 4단계 작업 E: 도면 겹쳐 보기 패널(지금은 비어 있다). */
+  overlayPanel?: ReactNode
 }) {
   // 서버가 다시 그려 보내는 props(언어 전환·저장 뒤)로 편집 중인 값과 뷰어를 덮지 않게 처음 값만 쓴다.
   const [model, setModel] = useState(house.model)
@@ -124,15 +154,36 @@ export function HouseEditor({
   const [estimate, setEstimate] = useState(house.estimate)
   const [status, setStatus] = useState(house.status)
   const [savedKey, setSavedKey] = useState(() => canonical(house.estimate))
+  const [resolved, setResolvedMap] = useState(house.review.resolved)
+  const [savedResolved, setSavedResolved] = useState(() => resolvedKey(house.review.resolved))
   const [sourceDirty, setSourceDirty] = useState(false)
   const [tab, setTab] = useState<'model' | 'quote'>(view.tab === 'quote' ? 'quote' : 'model')
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [saving, startSaving] = useTransition()
   const viewerRef = useRef<ViewerHandle | null>(null)
+  const viewerBoxRef = useRef<HTMLDivElement | null>(null)
   // 저장하는 동안 원본이 또 바뀌었는지 알기 위한 번호.
   const sourceVersion = useRef(0)
 
-  const dirty = sourceDirty || canonical(estimate) !== savedKey
+  const reviewItems = house.review.items
+  const review = useMemo<Review>(() => ({ items: reviewItems, resolved }), [reviewItems, resolved])
+  const remaining = reviewItems.filter((item) => !resolved[item.id]).length
+  const dirty = sourceDirty || canonical(estimate) !== savedKey || resolvedKey(resolved) !== savedResolved
+
+  const setResolved = useCallback(
+    (id: string, done: boolean) => {
+      if (!reviewItems.some((item) => item.id === id)) return
+      setResolvedMap((current) => {
+        if (!!current[id] === done) return current
+        const next = { ...current }
+        if (done) next[id] = true
+        else delete next[id]
+        return next
+      })
+      setSaveState({ kind: 'idle' })
+    },
+    [reviewItems],
+  )
 
   const updateEstimate = useCallback((next: Estimate) => {
     setEstimate(next)
@@ -181,13 +232,29 @@ export function HouseEditor({
   }, [dirty, text.leaveConfirm])
 
   function save(nextStatus: HouseStatus) {
-    const sent = { source, estimate, status: nextStatus }
+    // 초안을 확인 완료로 바꿀 때 남은 항목이 있으면 한 번 더 묻는다(그래도 저장할 수 있다).
+    if (
+      nextStatus === 'confirmed' &&
+      status !== 'confirmed' &&
+      remaining > 0 &&
+      !window.confirm(text.confirmRemaining.replace('{n}', String(remaining)))
+    )
+      return
+    // 항목이 있는 집만 확인 표시를 보낸다(서버는 항목 문구를 받지 않고 저장된 것을 쓴다).
+    const sentResolved = Object.keys(resolved)
+    const sent = {
+      source,
+      estimate,
+      status: nextStatus,
+      ...(reviewItems.length ? { resolved: sentResolved } : {}),
+    }
     const version = sourceVersion.current
     startSaving(async () => {
       try {
         const result = await saveHouse(house.id, sent)
         if (result.ok) {
           setSavedKey(canonical(sent.estimate))
+          setSavedResolved(resolvedKey(Object.fromEntries(sentResolved.map((id) => [id, true] as const))))
           setStatus(result.data.status)
           if (sourceVersion.current === version) setSourceDirty(false)
           setSaveState({ kind: 'saved' })
@@ -212,12 +279,16 @@ export function HouseEditor({
       source,
       model,
       estimate,
+      review,
+      sheets: house.sheets,
       dirty,
       viewer: viewerRef,
+      viewerBox: viewerBoxRef,
+      setResolved,
       updateEstimate,
       updateSource,
     }),
-    [house.id, status, source, model, estimate, dirty, updateEstimate, updateSource],
+    [house.id, status, source, model, estimate, review, house.sheets, dirty, setResolved, updateEstimate, updateSource],
   )
 
   const statusText = saving ? text.saving : saveState.kind === 'saved' && !dirty ? text.saved : dirty ? text.unsaved : ''
@@ -312,23 +383,28 @@ export function HouseEditor({
         ) : null}
       </div>
 
-      {editPanel || sharePanel ? (
+      {reviewPanel || sharePanel || editPanel || sourcePanel || overlayPanel ? (
         <div className="mx-auto grid w-full max-w-[1560px] gap-3 px-[clamp(16px,3.4vw,64px)] pt-3 max-[950px]:px-[18px] max-[430px]:px-[10px]">
+          {reviewPanel}
           {sharePanel}
           {editPanel}
+          {sourcePanel}
+          {overlayPanel}
         </div>
       ) : null}
 
-      <ViewerHost
-        model={model}
-        estimate={estimate}
-        view={view}
-        lang={lang}
-        controllerRef={viewerRef}
-        onEstimate={handleViewerEstimate}
-        onView={handleViewerView}
-        text={viewerText}
-      />
+      <div ref={viewerBoxRef} className="scroll-mt-2">
+        <ViewerHost
+          model={model}
+          estimate={estimate}
+          view={view}
+          lang={lang}
+          controllerRef={viewerRef}
+          onEstimate={handleViewerEstimate}
+          onView={handleViewerView}
+          text={viewerText}
+        />
+      </div>
     </HouseEditorContext.Provider>
   )
 }

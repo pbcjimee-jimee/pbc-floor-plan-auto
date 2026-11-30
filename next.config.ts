@@ -10,7 +10,8 @@ const cspHeader = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isProduction ? '' : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // 도면 겹쳐 보기의 미리보기 이미지는 Supabase Storage의 서명된 주소다(그 주소만큼만 넓힌다).
+  `img-src 'self' data: blob: ${supabaseOrigin}`,
   "font-src 'self' data:",
   `connect-src 'self' ${supabaseOrigin}`,
   "worker-src 'self'",

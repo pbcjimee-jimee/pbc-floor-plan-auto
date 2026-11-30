@@ -1,10 +1,13 @@
-// DB 타입. supabase/migrations/20261128000000_init.sql을 손으로 옮긴 것이다.
+// DB 타입. supabase/migrations/의 20261128000000_init.sql과 20261130000000_analyses.sql을 손으로 옮긴 것이다.
 // 로컬 Supabase가 생기면 `supabase gen types typescript --local`의 결과로 바꾼다.
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type UserRole = 'admin' | 'staff'
 export type HouseStatus = 'draft' | 'confirmed'
+// created(행만 있음) → starting(세션 만드는 중) → running(분석 중) → collecting(결과 받는 중) → done
+// 그 밖의 끝: failed(오류), stopped(금액·시간 상한 또는 사용자가 멈춤)
+export type AnalysisStatus = 'created' | 'starting' | 'running' | 'collecting' | 'done' | 'failed' | 'stopped'
 
 export type Database = {
   public: {
@@ -48,6 +51,9 @@ export type Database = {
           source: Json
           model: Json
           estimate: Json
+          review: Json
+          sheets: Json
+          analysis_id: string | null
           created_by: string | null
           updated_by: string | null
           created_at: string
@@ -61,6 +67,9 @@ export type Database = {
           source: Json
           model: Json
           estimate?: Json
+          review?: Json
+          sheets?: Json
+          analysis_id?: string | null
           created_by?: string | null
           updated_by?: string | null
           created_at?: string
@@ -74,6 +83,9 @@ export type Database = {
           source?: Json
           model?: Json
           estimate?: Json
+          review?: Json
+          sheets?: Json
+          analysis_id?: string | null
           created_by?: string | null
           updated_by?: string | null
           created_at?: string
@@ -118,6 +130,122 @@ export type Database = {
             referencedColumns: ['id']
           },
         ]
+      }
+      analyses: {
+        Row: {
+          id: string
+          status: AnalysisStatus
+          stop_reason: string | null
+          error: string | null
+          pdf_path: string
+          pdf_name: string
+          pdf_size: number
+          session_id: string | null
+          event_cursor: string | null
+          budget_cents: number
+          list_cost_cents: number
+          tool_calls: number
+          denied_tool_calls: number
+          evaluations: Json
+          house_id: string | null
+          created_by: string | null
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+          started_at: string | null
+          finished_at: string | null
+        }
+        Insert: {
+          id?: string
+          status?: AnalysisStatus
+          stop_reason?: string | null
+          error?: string | null
+          pdf_path: string
+          pdf_name: string
+          pdf_size: number
+          session_id?: string | null
+          event_cursor?: string | null
+          budget_cents: number
+          list_cost_cents?: number
+          tool_calls?: number
+          denied_tool_calls?: number
+          evaluations?: Json
+          house_id?: string | null
+          created_by?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+          started_at?: string | null
+          finished_at?: string | null
+        }
+        Update: {
+          id?: string
+          status?: AnalysisStatus
+          stop_reason?: string | null
+          error?: string | null
+          pdf_path?: string
+          pdf_name?: string
+          pdf_size?: number
+          session_id?: string | null
+          event_cursor?: string | null
+          budget_cents?: number
+          list_cost_cents?: number
+          tool_calls?: number
+          denied_tool_calls?: number
+          evaluations?: Json
+          house_id?: string | null
+          created_by?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+          started_at?: string | null
+          finished_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'analyses_house_id_fkey'
+            columns: ['house_id']
+            isOneToOne: false
+            referencedRelation: 'houses'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      analysis_config: {
+        Row: {
+          id: boolean
+          agent_id: string | null
+          agent_version: string | null
+          agent_hash: string | null
+          environment_id: string | null
+          environment_hash: string | null
+          kit: Json
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: boolean
+          agent_id?: string | null
+          agent_version?: string | null
+          agent_hash?: string | null
+          environment_id?: string | null
+          environment_hash?: string | null
+          kit?: Json
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: boolean
+          agent_id?: string | null
+          agent_version?: string | null
+          agent_hash?: string | null
+          environment_id?: string | null
+          environment_hash?: string | null
+          kit?: Json
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       company_settings: {
         Row: {

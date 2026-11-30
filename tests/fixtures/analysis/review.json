@@ -1,0 +1,61 @@
+{
+  "items": [
+    {
+      "id": "R1",
+      "severity": "check",
+      "where": { "level": 0, "room": "living" },
+      "message": {
+        "ko": "거실 남쪽 벽선이 흐리게 인쇄돼 있습니다. 도면에서 벽 위치를 확인하세요.",
+        "en": "The south wall of the living room is faintly printed. Check its position on the drawing."
+      },
+      "sheet": "A-101"
+    },
+    {
+      "id": "R2",
+      "severity": "assumed",
+      "where": { "level": 0, "opening": "W1" },
+      "message": {
+        "ko": "창호표가 없어 W1의 창대 높이를 0.9 m로 가정했습니다.",
+        "en": "No window schedule; assumed a 0.9 m sill for W1."
+      },
+      "sheet": "A-101"
+    },
+    {
+      "id": "R3",
+      "severity": "site",
+      "where": { "level": 0, "room": "bath" },
+      "message": {
+        "ko": "욕실 벽 타일 높이를 현장에서 재 주세요.",
+        "en": "Measure the bathroom wall tile height on site."
+      }
+    },
+    {
+      "id": "R4",
+      "severity": "assumed",
+      "where": { "level": 0 },
+      "message": {
+        "ko": "천장고가 도면에 없어 1층 전체를 2.7 m로 가정했습니다.",
+        "en": "Ceiling height not shown; assumed 2.7 m for the whole ground floor."
+      }
+    },
+    {
+      "id": "R5",
+      "severity": "check",
+      "where": {},
+      "message": {
+        "ko": "도면 제목에 <b>굵은 글씨</b>와 <img src=x onerror=\"alert(1)\"> 같은 글자가 있습니다. 글자 그대로 보여야 합니다.",
+        "en": "The title contains text like <script>alert('x')</script>; it must be shown as plain text."
+      },
+      "sheet": "p1"
+    },
+    {
+      "id": "R6",
+      "severity": "check",
+      "where": { "level": 3, "room": "attic" },
+      "message": {
+        "ko": "없는 층·방을 가리키는 항목입니다(눌러도 오류가 나지 않아야 합니다).",
+        "en": "This item points at a level and room that do not exist (selecting it must not fail)."
+      }
+    }
+  ]
+}

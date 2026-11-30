@@ -1,4 +1,4 @@
-// 뷰어 본체. mount(root, model, opts)가 root에 화면을 그리고 { destroy, getView, setEstimate, setView }를 돌려준다.
+// 뷰어 본체. mount(root, model, opts)가 root에 화면을 그리고 { destroy, focus, getView, setEstimate, setView }를 돌려준다.
 // 상태는 모두 mount 안에 있다(모듈 전역 상태 없음). 빌드할 때 아래 "@include quote.js" 자리에 quote.js가 들어간다(bundle.cjs).
 // 표시 모델의 글자는 HTML로 넣기 전에 esc()로 이스케이프한다(textContent·setAttribute로 넣는 곳은 그대로). opts.chrome:false면 머리글·바닥글을 그리지 않는다.
 // 작업 6: opts.estimate를 받았거나 editable:true를 직접 준 호스트(앱·공유 화면)는 "장부 모드"(ledgerMode)다. 제외 키·옵션 항목·횟수·도포율·
@@ -257,6 +257,22 @@ function setView(p={}){if(dead||!p||typeof p!=='object')return;
  if(p.side!==undefined){if(has.exterior&&['N','S','E','W'].includes(p.side)){if(p.side!==dir)chooseDir(p.side)}else if((p.side===''||p.side===null)&&dir){dir='';interacted=false;update();frame()}}
  if(p.paint!==undefined){const h=p.paint===true||p.paint==='1'?true:p.paint===false||p.paint==='0'?null:undefined;if(h!==undefined&&!!h!==heat){heat=!!h;activeCat='';update()}}
  if((p.tab==='model'||p.tab==='quote')&&p.tab!==tab)changeTab(p.tab)}
+// 호스트가 확인할 항목의 위치로 간다(4단계 작업 C). t = {level?, room?, opening?}.
+// 모델 탭으로 바꾸고 그 층을 고른 뒤, 창호(먼저) 또는 방을 선택 상태로 만든다(강조 + 읽어 보기 칸). 층을 주지 않으면 방·창호의 층을 쓴다.
+// 없는 층·방·창호, 준 층에 없는 방·창호는 조용히 무시한다(던지지 않는다). 바뀐 보기 상태는 update()를 거쳐 onView로 나간다.
+function focus(t){if(dead||!t||typeof t!=='object')return;
+ const own=(o,k)=>typeof k==='string'&&!!k&&!!o&&Object.prototype.hasOwnProperty.call(o,k);
+ // 그 대상의 면 가운데 강조할 재료(updateScene은 obj·층·재료가 모두 같은 면을 강조한다). WebGL이 없으면 첫 후보.
+ const matOf=(obj,l,prefer)=>{const ms=objects.filter(o=>o.userData.obj===obj&&o.userData.l===l&&!o.userData.isLine).map(o=>o.userData.mat);return prefer.find(m=>ms.includes(m))||ms[0]||prefer[0]};
+ let l=Number.isInteger(t.level)&&t.level>=0&&t.level<NL?t.level:null,pick=null;
+ const op=own(M.opens,t.opening)&&Array.isArray(M.opens[t.opening])?M.opens[t.opening]:null;
+ if(op&&Number.isInteger(op[0])&&op[0]>=0&&op[0]<NL&&(l===null||op[0]===l)){l=op[0];pick={obj:t.opening,l,mat:matOf(t.opening,l,['glass','door','garageDoor','entryDoor','frame'])}}
+ if(!pick&&typeof t.room==='string'){const at=(l===null?M.levels.map((_,i)=>i):[l]).find(i=>own(M.levels[i],t.room));if(at!==undefined){l=at;pick={obj:t.room,l,mat:matOf(t.room,l,['floor','tileFloor']),room:true}}}
+ if(l===null)return;
+ if(tab!=='model')changeTab('model');
+ // 방위 정면도는 풀고, 방을 볼 때 외관 모드면 층 분리로 바꾼다(벽에 가려지지 않게).
+ dir='';if(pick?.room&&mode==='outside')mode='split';
+ level=l;selected=pick;activeCat='';interacted=false;update();frame()}
 function destroy(){if(dead)return;dead=true;
  cancelAnimationFrame(raf);raf=0;clearTimeout(viewTimer);clearTimeout(toast.timer);for(const id of timers)clearTimeout(id);timers.clear();ro?.disconnect();orbit?.dispose();
  for(const o of objects)o.geometry.dispose();for(const m of materials.values())m.dispose();materials.clear();objects.length=0;
@@ -265,5 +281,5 @@ function destroy(){if(dead)return;dead=true;
 if(canEdit){const qv=$('quoteView');qv.addEventListener('change',onLedgerChange);qv.addEventListener('input',onLedgerInput);qv.addEventListener('click',onLedgerClick);qv.addEventListener('submit',onLedgerSubmit)}
 update();drawScene();if(tab==='quote'){changeTab('quote')}
 clearTimeout(viewTimer);lastView=JSON.stringify(getView());
-return {destroy,getView:()=>getView(),setEstimate,setView}
+return {destroy,focus,getView:()=>getView(),setEstimate,setView}
 }

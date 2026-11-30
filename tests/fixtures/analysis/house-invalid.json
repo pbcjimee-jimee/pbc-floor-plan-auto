@@ -1,0 +1,197 @@
+{
+  "format": 1,
+  "meta": {
+    "id": "sample-plan-only",
+    "title": "Sample Plan-only House",
+    "locality": "Test fixture",
+    "job": {
+      "ko": "평면만 있는 시험 집",
+      "en": "Plan-only test house"
+    },
+    "sheets": {
+      "plan": [
+        "A-101"
+      ],
+      "planAll": "A-101",
+      "schedule": "A-101"
+    },
+    "refs": {
+      "walls": "A-101",
+      "doors": "A-101",
+      "ceil": "A-101"
+    },
+    "notes": {
+      "scope": [
+        {
+          "ko": "평면도 한 장만 있는 시험 집입니다. 지붕·외부·대지는 없습니다.",
+          "en": "Test house with a single floor plan. No roof, exterior or site."
+        }
+      ],
+      "levels": [
+        {
+          "ko": "외벽은 컬러 렌더로 보고 도장에서 제외합니다.",
+          "en": "External walls are treated as through-colour render and excluded."
+        }
+      ]
+    }
+  },
+  "coords": {
+    "unitsPerMetre": 100,
+    "originX": 0,
+    "originZ": 0,
+    "baseRL": 0
+  },
+  "levels": [
+    {
+      "name": {
+        "ko": "1층",
+        "en": "Ground"
+      },
+      "extWall": 0.24,
+      "intWall": 0.09,
+      "extFinish": "render",
+      "extBase": {
+        "drop": 0
+      },
+      "extTop": null,
+      "planCut": 1.2
+    }
+  ],
+  "rooms": [
+    {
+      "level": 7,
+      "id": "living",
+      "name": {
+        "ko": "거실",
+        "en": "Living"
+      },
+      "tag": {
+        "ko": "거실",
+        "en": "Living"
+      },
+      "tagAt": [
+        250,
+        200
+      ],
+      "rl": 0,
+      "rects": [
+        [
+          0,
+          0,
+          500,
+          400
+        ]
+      ],
+      "ceiling": {
+        "rl": 2.7
+      }
+    },
+    {
+      "level": 0,
+      "id": "bed",
+      "name": {
+        "ko": "침실"
+      },
+      "tagAt": [
+        650,
+        200
+      ],
+      "rl": 0,
+      "rects": [
+        [
+          500,
+          0,
+          800,
+          400
+        ]
+      ],
+      "ceiling": {
+        "rl": 2.7
+      }
+    },
+    {
+      "level": 0,
+      "id": "bath",
+      "name": {
+        "en": "Bathroom"
+      },
+      "tag": {
+        "en": "Bath"
+      },
+      "tagAt": [
+        700,
+        500
+      ],
+      "rl": 0,
+      "rects": [
+        [
+          600,
+          400,
+          800,
+          600
+        ]
+      ],
+      "ceiling": {
+        "rl": 2.7
+      },
+      "wet": true
+    }
+  ],
+  "openings": [
+    {
+      "level": 0,
+      "id": "W1",
+      "axis": "x",
+      "p": 0,
+      "c": 250,
+      "w": 1.8,
+      "h": 1.2,
+      "sill": 0.9,
+      "panes": 2,
+      "style": "slide",
+      "kind": "window"
+    },
+    {
+      "level": 0,
+      "id": "W2",
+      "axis": "z",
+      "p": 800,
+      "c": 200,
+      "w": 1.2,
+      "h": 1.2,
+      "sill": 0.9,
+      "panes": 1,
+      "style": "awn",
+      "kind": "window"
+    },
+    {
+      "level": 0,
+      "id": "D1",
+      "axis": "z",
+      "p": 500,
+      "c": 200,
+      "w": 0.82,
+      "h": 2.04,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    },
+    {
+      "level": 0,
+      "id": "D2",
+      "axis": "x",
+      "p": 400,
+      "c": 700,
+      "w": 0.72,
+      "h": 2.04,
+      "sill": 0,
+      "panes": 1,
+      "style": "door",
+      "kind": "door"
+    }
+  ],
+  "roofs": [],
+  "extras": [],
+  "site": null
+}

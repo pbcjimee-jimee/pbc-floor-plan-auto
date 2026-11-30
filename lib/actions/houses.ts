@@ -6,6 +6,8 @@ import { requireUser } from '@/lib/auth/session'
 import { generateModel, renderModelSchema, type RenderModel } from '@/lib/generator/client'
 import { estimateFromCompany, settingsFromRow } from '@/lib/houses/company-settings'
 import { estimateSchema, parseEstimate, emptyEstimate, type Estimate } from '@/lib/houses/estimate'
+import { MAX_REVIEW_ITEMS, parseReview, type Review } from '@/lib/houses/review'
+import { parseSheets, type Sheet } from '@/lib/houses/sheets'
 import { getLang, getMessages } from '@/lib/i18n'
 import type { HouseStatus, Json } from '@/lib/supabase/database.types'
 import { createClient } from '@/lib/supabase/server'
@@ -35,6 +37,10 @@ export type HouseDetail = HouseSummary & {
   source: Json
   model: RenderModel
   estimate: Estimate
+  /** 확인할 항목(4단계). 손으로 등록한 집은 빈 목록. */
+  review: Review
+  /** 도면 장 목록(4단계). 손으로 등록한 집은 빈 목록. */
+  sheets: Sheet[]
 }
 
 const SUMMARY_COLUMNS = 'id, title, locality, status, updated_at'
@@ -62,11 +68,13 @@ const sourceSchema = z
 
 type Source = z.infer<typeof sourceSchema>
 
-// model 키는 일부러 없다. z.object는 모르는 키를 버리므로 섞여 온 model은 무시된다.
+// model·review 키는 일부러 없다. z.object는 모르는 키를 버리므로 섞여 온 model·항목 문구는 무시된다.
+// resolved: 확인한 항목 id들. 주면 저장된 review.items는 그대로 두고 resolved만 바꾼다. 주지 않으면 review를 건드리지 않는다.
 const saveInputSchema = z.object({
   source: sourceSchema,
   estimate: estimateSchema,
   status: z.enum(['draft', 'confirmed']),
+  resolved: z.array(z.string().min(1).max(60)).max(MAX_REVIEW_ITEMS).optional(),
 })
 
 async function messages() {
@@ -120,7 +128,7 @@ export async function getHouse(id: string): Promise<Result<HouseDetail>> {
     const supabase = await createClient()
     const { data, error } = await supabase
       .from('houses')
-      .select(`${SUMMARY_COLUMNS}, source, model, estimate`)
+      .select(`${SUMMARY_COLUMNS}, source, model, estimate, review, sheets`)
       .eq('id', parsedId.data)
       .maybeSingle()
     if (error) return fail('internal', t.internal)
@@ -135,6 +143,9 @@ export async function getHouse(id: string): Promise<Result<HouseDetail>> {
       source: data.source,
       model: model.data,
       estimate: estimate.ok ? estimate.data : emptyEstimate(),
+      // 둘 다 던지지 않고 모르는 값은 버린다(빈 값이면 빈 목록).
+      review: parseReview(data.review),
+      sheets: parseSheets(data.sheets),
     })
   } catch {
     return fail('internal', t.internal)
@@ -188,10 +199,11 @@ export async function previewModel(source: unknown): Promise<Result<RenderModel>
 /**
  * 집을 저장한다. 표시 모델은 받지 않고 source로 다시 만들어 source·model·estimate·status·title·locality를
  * 한 번의 update로 쓴다. 생성기가 실패하면 DB를 부르지 않는다. 0행(없는 집·권한 없음)이면 실패다.
+ * resolved를 주면 저장된 review를 먼저 읽어 항목은 그대로 두고 resolved만 바꿔 같은 update에 넣는다(없는 id는 버린다).
  */
 export async function saveHouse(
   id: string,
-  input: { source: unknown; estimate: unknown; status: HouseStatus },
+  input: { source: unknown; estimate: unknown; status: HouseStatus; resolved?: string[] },
 ): Promise<Result<HouseSummary>> {
   await requireUser()
   const t = await messages()
@@ -202,13 +214,22 @@ export async function saveHouse(
     const fields = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0] ?? 'input')))]
     return fail('validation', t.invalidInput, fields)
   }
-  const { source, estimate, status } = parsed.data
+  const { source, estimate, status, resolved } = parsed.data
 
   const model = await generate(source)
   if (!model.ok) return model
 
   try {
     const supabase = await createClient()
+    let review: Review | null = null
+    if (resolved) {
+      const stored = await supabase.from('houses').select('review').eq('id', parsedId.data).maybeSingle()
+      if (stored.error) return fail('internal', t.internal)
+      if (!stored.data) return fail('not_found', t.notFound)
+      const { items } = parseReview(stored.data.review)
+      // parseReview가 저장된 항목에 있는 id만 남긴다.
+      review = parseReview({ items, resolved: Object.fromEntries(resolved.map((itemId) => [itemId, true])) })
+    }
     const { data, error } = await supabase
       .from('houses')
       .update({
@@ -217,6 +238,7 @@ export async function saveHouse(
         source: asJson(source),
         model: asJson(model.data),
         estimate: asJson(estimate),
+        ...(review ? { review: asJson(review) } : {}),
       })
       .eq('id', parsedId.data)
       .select(SUMMARY_COLUMNS)
@@ -224,6 +246,48 @@ export async function saveHouse(
     if (!data || data.length === 0) return fail('not_found', t.notFound)
     revalidatePath('/houses')
     return ok(toSummary(data[0]))
+  } catch {
+    return fail('internal', t.internal)
+  }
+}
+
+/** 미리보기 서명 주소의 유효 시간(초) */
+const PREVIEW_URL_SECONDS = 60 * 60
+
+export type SheetPreviewUrl = { page: number; url: string }
+
+/**
+ * 집의 도면 장 미리보기 이미지(Storage previews 버킷)의 서명된 주소(1시간). 도면 겹쳐 보기(4단계 작업 E)가 쓴다.
+ * preview가 없는 장은 빼고, 경로가 `<그 집 id>/<파일 이름>`이 아닌 장도 뺀다(다른 집의 이미지를 가리키지 못하게).
+ * 서명하지 못한 장도 빠진다(화면은 "주소를 받지 못함"으로 알린다).
+ */
+export async function getSheetPreviewUrls(houseId: string): Promise<Result<SheetPreviewUrl[]>> {
+  await requireUser()
+  const t = await messages()
+  const parsedId = idSchema.safeParse(houseId)
+  if (!parsedId.success) return fail('validation', t.invalidInput, ['id'])
+  const id = parsedId.data.toLowerCase()
+
+  try {
+    const supabase = await createClient()
+    const { data, error } = await supabase.from('houses').select('id, sheets').eq('id', id).maybeSingle()
+    if (error) return fail('internal', t.internal)
+    if (!data) return fail('not_found', t.notFound)
+
+    const ownPath = new RegExp(`^${id}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$`)
+    const wanted = parseSheets(data.sheets).flatMap((sheet) =>
+      sheet.preview && ownPath.test(sheet.preview) && !sheet.preview.includes('..') ? [{ page: sheet.page, path: sheet.preview }] : [],
+    )
+    if (!wanted.length) return ok([])
+
+    const signed = await supabase.storage.from('previews').createSignedUrls(
+      wanted.map((w) => w.path),
+      PREVIEW_URL_SECONDS,
+    )
+    if (signed.error || !signed.data) return fail('internal', t.internal)
+    const byPath = new Map<string, string>()
+    for (const item of signed.data) if (item.path && item.signedUrl && !item.error) byPath.set(item.path, item.signedUrl)
+    return ok(wanted.flatMap((w) => (byPath.has(w.path) ? [{ page: w.page, url: byPath.get(w.path) as string }] : [])))
   } catch {
     return fail('internal', t.internal)
   }

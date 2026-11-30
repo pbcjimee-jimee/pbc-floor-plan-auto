@@ -15,11 +15,13 @@
     "test:rls": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/rls.integration.test.ts",
     "seed:dev": "node scripts/dev-seed.mjs",
     "register-house": "node scripts/register-house.mjs",
+    "analysis:collect": "node scripts/analysis-collect.mjs",
     "build:viewer": "npm --prefix viewer run build:embed",
     "test:py": "node scripts/test-py.mjs",
     "verify": "npm run typecheck && npm run lint && npm run test:run && npm run test:py && npm run build"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
     "next": "16.4.6",

@@ -20,8 +20,13 @@ export type ViewerEstimate = Omit<Estimate, 'rates'> & { rates?: Estimate['rates
 
 export type ViewPatch = Partial<Record<ViewKey, string | boolean | number | null>>
 
+/** 뷰어가 가서 보여 줄 위치(확인할 항목의 where에서 face를 뺀 것). 없는 층·방·창호는 뷰어가 무시한다. */
+export type ViewerFocusTarget = { level?: number; room?: string; opening?: string }
+
 export type ViewerHandle = {
   destroy(): void
+  /** 모델 탭으로 바꾸고 그 층을 고른 뒤 창호 또는 방을 선택 상태로 만든다(4단계 작업 C). */
+  focus(target: ViewerFocusTarget): void
   getView(): ViewState
   setEstimate(estimate: Estimate | null): void
   setView(patch: ViewPatch): void

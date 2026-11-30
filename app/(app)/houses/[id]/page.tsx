@@ -5,7 +5,10 @@ import { CeilingEditor } from '@/components/ceiling-editor'
 import { CompanyRatesFill } from '@/components/company-rates-fill'
 import { HouseEditor } from '@/components/house-editor'
 import { Icon } from '@/components/icons'
+import { OverlayPanel } from '@/components/overlay-panel'
+import { ReviewPanel } from '@/components/review-panel'
 import { SharePanel } from '@/components/share-panel'
+import { SourceEditor } from '@/components/source-editor'
 import { getHouse } from '@/lib/actions/houses'
 import { getCompanySettings } from '@/lib/actions/settings'
 import { getShare } from '@/lib/actions/shares'
@@ -41,6 +44,8 @@ function levelNames(levels: unknown[], lang: 'ko' | 'en'): string[] {
 // 집 화면: 서버에서 집을 읽어 편집기(뷰어 포함)에 넘긴다. 보기 상태는 주소의 쿼리에서 읽는다.
 // 수정 패널(작업 6): 회사 기본 단가 채우기 + 천장고 수정. 제외·옵션 항목·횟수·문짝 방식은 뷰어 안(견적서 탭)에 있다.
 // 공유 패널(작업 7): 살아 있는 공유 링크(서버에서 읽은 처음 상태)와 링크 복사·끄기·새로 발급·금액 표시.
+// 확인할 항목 패널(4단계 작업 C): 분석 에이전트가 남긴 항목과 확인 표시. 공유 화면(/s/[token])에는 나가지 않는다.
+// 방·개구부 수정과 도면 겹쳐 보기(4단계 작업 E): 집 원본을 고쳐 다시 계산, 평면 도면 위에 방 직사각형. 공유 화면에는 나가지 않는다.
 export default async function HousePage({ params, searchParams }: Props) {
   await requireUser()
   const { id } = await params
@@ -63,13 +68,13 @@ export default async function HousePage({ params, searchParams }: Props) {
     )
   }
 
-  const { source, model, estimate, title, locality, status } = result.data
+  const { source, model, estimate, review, sheets, title, locality, status } = result.data
   const t = messages.house
   const [settings, share] = await Promise.all([getCompanySettings(), getShare(result.data.id)])
 
   return (
     <HouseEditor
-      house={{ id: result.data.id, title, locality, status, source, model, estimate }}
+      house={{ id: result.data.id, title, locality, status, source, model, estimate, review, sheets }}
       view={parseView(await searchParams)}
       lang={lang}
       text={{
@@ -90,8 +95,10 @@ export default async function HousePage({ params, searchParams }: Props) {
         revert: t.revert,
         saveFailed: t.saveFailed,
         leaveConfirm: t.leaveConfirm,
+        confirmRemaining: t.confirmRemaining,
       }}
       viewerText={{ label: t.viewerLabel, loading: t.viewerLoading, failed: t.viewerFailed, retry: t.viewerRetry }}
+      reviewPanel={<ReviewPanel text={messages.review} lang={lang} />}
       sharePanel={<SharePanel initial={share.ok ? share.data : null} initialError={!share.ok} text={messages.share} />}
       editPanel={
         <section aria-label={t.editLabel} className="grid gap-3">
@@ -108,6 +115,8 @@ export default async function HousePage({ params, searchParams }: Props) {
           <CeilingEditor text={messages.ceiling} lang={lang} levelNames={levelNames(model.meta.levels, lang)} />
         </section>
       }
+      sourcePanel={<SourceEditor text={messages.sourceEdit} lang={lang} />}
+      overlayPanel={<OverlayPanel text={messages.overlay} lang={lang} />}
     />
   )
 }

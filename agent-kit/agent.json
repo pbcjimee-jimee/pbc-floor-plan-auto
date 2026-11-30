@@ -1,0 +1,48 @@
+{
+  "$comment": "도면 분석 에이전트·환경·세션 기본값. 파이썬 실행기(runner/config.py)와 앱(lib/analysis/config.ts)이 함께 읽는다. 호출 형태의 근거는 runner/config.py 머리말에 있다. 값을 바꾸면 앱은 에이전트·환경을 다시 만든다(해시가 달라진다).",
+  "agent": {
+    "name": "Floor plan analyst",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "system": "You turn architectural drawing PDFs into a house source file (house.json) for a paint-quantity generator. Before doing anything else, read /mnt/session/uploads/GUIDE.md and follow it; it lists the inputs, tools, steps, checks and the files to write to /mnt/session/outputs/. Never invent a value you could not read from the drawings: use a sensible default and record it in review.json.",
+    "tools": [
+      {
+        "type": "agent_toolset_20260401",
+        "default_config": { "enabled": true, "permission_policy": { "type": "auto" } },
+        "configs": [
+          { "name": "web_fetch", "enabled": false },
+          { "name": "web_search", "enabled": false }
+        ]
+      }
+    ]
+  },
+  "environment": {
+    "name": "floor-plan-analysis",
+    "config": {
+      "type": "cloud",
+      "packages": { "pip": ["pymupdf"] },
+      "networking": { "type": "limited", "allow_package_managers": true }
+    }
+  },
+  "session": {
+    "title": "Floor plan analysis",
+    "outcomeDescription": "Read the drawing set at /mnt/session/uploads/drawings/plans.pdf and produce house.json, review.json, sheets/ and log.md in /mnt/session/outputs/, following /mnt/session/uploads/GUIDE.md.",
+    "budgetUsd": 20,
+    "maxIterations": 3,
+    "maxMinutes": 120
+  },
+  "uploads": {
+    "pdfMount": "/drawings/plans.pdf",
+    "kitFiles": [
+      { "src": "agent-kit/GUIDE.md", "mount": "/GUIDE.md" },
+      { "src": "docs/house-format.md", "mount": "/house-format.md" }
+    ],
+    "toolsGlob": "agent-kit/tools/*.py",
+    "toolsMountDir": "/tools",
+    "requiredTools": ["fp_sheets.py", "fp_extract.py", "fp_render.py", "fp_validate.py"],
+    "generatorGlob": "generator/fpgen/*.py",
+    "generatorMountDir": "/generator/fpgen",
+    "rubricFile": "agent-kit/RUBRIC.md"
+  },
+  "redactWords": ["Bellara"]
+}
