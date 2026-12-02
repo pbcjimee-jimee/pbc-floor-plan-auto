@@ -1,7 +1,7 @@
 // 뷰어의 보기 상태(주소의 쿼리와 같은 글자). 뷰어의 getView()가 주는 키와 같다.
 // 서버(page.tsx)와 클라이언트(viewer-host.tsx)가 함께 쓰므로 'use client'·server-only를 붙이지 않는다.
 
-export const VIEW_KEYS = ['lang', 'mode', 'floor', 'side', 'paint', 'tab', 'cam'] as const
+export const VIEW_KEYS = ['lang', 'mode', 'floor', 'side', 'paint', 'labels', 'tab', 'cam'] as const
 export type ViewKey = (typeof VIEW_KEYS)[number]
 export type ViewState = Partial<Record<ViewKey, string>>
 
@@ -12,6 +12,8 @@ const PATTERNS: Record<ViewKey, RegExp> = {
   floor: /^\d{1,2}$/,
   side: /^[NSEW]$/,
   paint: /^1$/,
+  // 방 이름표는 기본이 켬이다. 끈 것(0)만 싣는다.
+  labels: /^0$/,
   tab: /^(model|quote)$/,
   cam: /^[-\d.,]{1,200}$/,
 }

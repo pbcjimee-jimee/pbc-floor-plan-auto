@@ -18,24 +18,23 @@ export type ShareLink = {
   id: string
   /** 43자 base64url. 공유 주소는 `${기준 주소}/s/${token}`. */
   token: string
-  showPrices: boolean
   createdAt: string
 }
 
-const SHARE_COLUMNS = 'id, token, show_prices, created_at'
+// house_shares.show_prices(공유 화면에 금액 보이기)는 Calculate 브랜치가 쓰는 칸이다. 이 앱은 읽지 않고, 새 링크는 false로 만든다.
+const SHARE_COLUMNS = 'id, token, created_at'
 
-type ShareRow = { id: string; token: string; show_prices: boolean; created_at: string }
+type ShareRow = { id: string; token: string; created_at: string }
 type Supabase = Awaited<ReturnType<typeof createClient>>
 
 const idSchema = z.uuid()
-const pricesSchema = z.boolean()
 
 // Postgres 오류 코드: 유일 제약 위반(살아 있는 링크가 이미 있음), 외래 키 위반(없는 집).
 const UNIQUE_VIOLATION = '23505'
 const FOREIGN_KEY_VIOLATION = '23503'
 
 function toShare(row: ShareRow): ShareLink {
-  return { id: row.id, token: row.token, showPrices: row.show_prices, createdAt: row.created_at }
+  return { id: row.id, token: row.token, createdAt: row.created_at }
 }
 
 /** crypto.randomBytes(32)의 base64url(43자). 추측할 수 없는 길이다. */
@@ -67,12 +66,11 @@ async function liveShare(supabase: Supabase, houseId: string) {
 async function insertShare(
   supabase: Supabase,
   houseId: string,
-  showPrices: boolean,
   t: Awaited<ReturnType<typeof messages>>,
 ): Promise<Result<ShareLink>> {
   const { data, error } = await supabase
     .from('house_shares')
-    .insert({ house_id: houseId, token: newToken(), show_prices: showPrices })
+    .insert({ house_id: houseId, token: newToken(), show_prices: false })
     .select(SHARE_COLUMNS)
     .single()
   if (!error && data) return ok(toShare(data))
@@ -102,7 +100,7 @@ export async function getShare(houseId: string): Promise<Result<ShareLink | null
   }
 }
 
-/** 공유 링크를 만든다(금액 숨김). 이미 살아 있는 링크가 있으면 새로 만들지 않고 그것을 돌려준다. */
+/** 공유 링크를 만든다. 이미 살아 있는 링크가 있으면 새로 만들지 않고 그것을 돌려준다. */
 export async function createShare(houseId: string): Promise<Result<ShareLink>> {
   await requireUser()
   const t = await messages()
@@ -113,7 +111,7 @@ export async function createShare(houseId: string): Promise<Result<ShareLink>> {
     const existing = await liveShare(supabase, parsed.data)
     if (existing.error) return fail('internal', t.internal)
     if (existing.data) return ok(toShare(existing.data))
-    return await insertShare(supabase, parsed.data, false, t)
+    return await insertShare(supabase, parsed.data, t)
   } catch {
     return fail('internal', t.internal)
   }
@@ -142,7 +140,7 @@ export async function revokeShare(shareId: string): Promise<Result<{ id: string 
 }
 
 /**
- * 살아 있는 링크를 끄고 새 링크를 만든다. 금액 표시 여부는 이전 링크의 값을 잇는다(없었으면 숨김).
+ * 살아 있는 링크를 끄고 새 링크를 만든다.
  * 끄기가 실패하면 새로 만들지 않는다. 만들기가 실패하면 실패를 돌려준다(이전 링크는 이미 꺼져 있다).
  */
 export async function reissueShare(houseId: string): Promise<Result<ShareLink>> {
@@ -157,35 +155,9 @@ export async function reissueShare(houseId: string): Promise<Result<ShareLink>> 
       .update({ revoked_at: new Date().toISOString() })
       .eq('house_id', parsed.data)
       .is('revoked_at', null)
-      .select('show_prices')
+      .select('id')
     if (revoked.error) return fail('internal', t.internal)
-    const showPrices = revoked.data?.some((row) => row.show_prices) ?? false
-    return await insertShare(supabase, parsed.data, showPrices, t)
-  } catch {
-    return fail('internal', t.internal)
-  }
-}
-
-/** 공유 화면의 금액 표시를 켜고 끈다. 살아 있는 링크만 바꾼다. */
-export async function setSharePrices(shareId: string, show: boolean): Promise<Result<ShareLink>> {
-  await requireUser()
-  const t = await messages()
-  const parsedId = idSchema.safeParse(shareId)
-  const parsedShow = pricesSchema.safeParse(show)
-  if (!parsedId.success || !parsedShow.success) {
-    return fail('validation', t.invalidInput, [...(parsedId.success ? [] : ['shareId']), ...(parsedShow.success ? [] : ['show'])])
-  }
-  try {
-    const supabase = await createClient()
-    const { data, error } = await supabase
-      .from('house_shares')
-      .update({ show_prices: parsedShow.data })
-      .eq('id', parsedId.data)
-      .is('revoked_at', null)
-      .select(SHARE_COLUMNS)
-    if (error) return fail('internal', t.internal)
-    if (!data || data.length === 0) return fail('not_found', t.shareNotFound)
-    return ok(toShare(data[0]))
+    return await insertShare(supabase, parsed.data, t)
   } catch {
     return fail('internal', t.internal)
   }

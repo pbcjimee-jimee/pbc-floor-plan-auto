@@ -18,7 +18,6 @@ export function AppHeader({ email, lang }: { email: string; lang: Lang }) {
           label={t.nav.label}
           items={[
             { href: '/houses', label: t.nav.houses },
-            { href: '/settings', label: t.nav.settings },
           ]}
         />
 

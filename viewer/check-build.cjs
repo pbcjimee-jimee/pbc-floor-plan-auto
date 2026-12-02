@@ -75,6 +75,7 @@ for (const [name, html] of Object.entries(builds)) {
   check(body.includes('<h1>' + esc(meta.title) + '</h1>'), `${name}: mount가 채운 본문의 h1에 제목이 없음`);
   check(html.includes('<title>' + esc(meta.title) + ' · Surface Ledger</title>'), `${name}: <title>에 제목이 없음`);
   check(!/\{\{\w+\}\}/.test(body) && !/\{\{\w+\}\}/.test(html.replace(SCRIPT_RE, '')), `${name}: 채우지 않은 {{자리}}가 남아 있음`);
+  check(/<button id="labelToggle"/.test(body) && /<button id="measureToggle"/.test(body), `${name}: 무대 아래에 방 이름표 버튼(#labelToggle)과 도장면 버튼이 없음`);
   check(html.includes('<div id="fpa-root"></div>') && script[1].includes('document.getElementById("fpa-root")'), `${name}: #fpa-root에 mount하는 호출이 없음`);
 }
 

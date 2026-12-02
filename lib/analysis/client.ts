@@ -13,6 +13,11 @@ import type { AnalysisApi, AnalysisEvent, SessionFile } from './types'
 //   shared/managed-agents-events.md       이벤트 종류, events.list는 바로 돌아오는 쪽 나눔 GET, user.interrupt, § Reaching a session budget(session.usage)
 //   shared/managed-agents-outcomes.md     user.define_outcome(description, rubric{type:'text'}, max_iterations), span.outcome_evaluation_end.result
 //   shared/managed-agents-environments.md § Session outputs: files.list({scope_id, betas:['managed-agents-2026-04-01']})
+//   삭제(5단계 작업 3)는 설치된 SDK의 타입과 실제 호출(2026-12-03, 2단계 시험 세션)로 확인했다:
+//     sessions.resources.list(sessionId)(자원의 type·file_id·mount_path), sessions.delete(sessionId), files.delete(fileId), 없는 대상은 NotFoundError(404)
+//     세션에 붙는 파일은 세션마다 새 ID를 받는 사본이다(같은 키트로 만든 두 세션의 키트 파일 ID가 다르다). files.list({scope_id})에는
+//     그 사본이 downloadable:false로 함께 나온다. 처음 올린 파일(files.upload의 ID)은 세션을 지워도 남는다.
+//     세션이 살아 있어도 그 사본과 산출 파일을 지울 수 있다.
 //   설치된 SDK의 타입(node_modules/@anthropic-ai/sdk/resources/beta/...): EventListParams('created_at[gte]', order, page, limit),
 //                                         BetaManagedAgentsAgent.version(number), BetaFileMetadata.downloadable
 
@@ -54,6 +59,15 @@ export function getAnalysisApi(): AnalysisApi {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw new AnalysisConfigError('no_key', CONFIG_MESSAGES.no_key)
   return createAnthropicApi(new Anthropic({ apiKey }))
+}
+
+/** 이미 지워진 대상(404)은 지운 것으로 본다. 그 밖의 오류는 그대로 던진다. */
+async function ignoreMissing(action: () => Promise<unknown>): Promise<void> {
+  try {
+    await action()
+  } catch (error) {
+    if (!(error instanceof Anthropic.NotFoundError)) throw error
+  }
 }
 
 function centsOf(amount: { amount: string } | null | undefined): number | null {
@@ -154,6 +168,39 @@ export function createAnthropicApi(client: Anthropic): AnalysisApi {
     async downloadFile(fileId) {
       const response = await client.beta.files.download(fileId)
       return new Uint8Array(await response.arrayBuffer())
+    },
+    async deleteSession(sessionId, pdfMount) {
+      // 지울 파일: 도면 PDF 사본(마운트 경로로 찾는다)과 세션이 만든 산출 파일(내려받을 수 있는 것).
+      // 세션에 붙인 나머지 파일은 키트(안내서·도구·생성기)다. 다른 세션이 다시 쓰므로 어떤 경우에도 지우지 않는다.
+      const targets: string[] = []
+      const kit = new Set<string>()
+      let original: string | undefined
+      try {
+        // 처음 올린 도면 PDF. 세션을 만들 때 metadata에 적어 둔다(서비스의 start).
+        original = (await client.beta.sessions.retrieve(sessionId)).metadata?.pdf_file_id
+        for await (const resource of client.beta.sessions.resources.list(sessionId)) {
+          if (resource.type !== 'file') continue
+          if (resource.mount_path.endsWith(pdfMount)) targets.push(resource.file_id)
+          else kit.add(resource.file_id)
+        }
+        for await (const file of client.beta.files.list({ scope_id: sessionId, betas: [MA_BETA] })) {
+          // downloadable:false는 올린 입력의 사본이다(산출물이 아니다).
+          if (file.downloadable !== false && !targets.includes(file.id)) targets.push(file.id)
+          if (targets.length >= 1000) break
+        }
+      } catch (error) {
+        if (error instanceof Anthropic.NotFoundError) return // 이미 지워진 세션
+        throw error
+      }
+      if (original && /^file_/.test(original) && !targets.includes(original)) targets.push(original)
+      // 파일을 먼저, 세션을 마지막에 지운다. 파일에서 실패하면 던진다: 세션이 남아 있어야 다시 시도할 때 목록을 또 읽을 수 있다.
+      for (const fileId of targets) {
+        if (!kit.has(fileId)) await ignoreMissing(() => client.beta.files.delete(fileId))
+      }
+      await ignoreMissing(() => client.beta.sessions.delete(sessionId))
+    },
+    async deleteFile(fileId) {
+      await ignoreMissing(() => client.beta.files.delete(fileId))
     },
   }
 }

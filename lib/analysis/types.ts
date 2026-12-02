@@ -60,4 +60,13 @@ export interface AnalysisApi {
   /** 세션 범위 파일 목록(올린 입력의 사본도 섞여 나온다: downloadable false) */
   listSessionFiles(sessionId: string): Promise<SessionFile[]>
   downloadFile(fileId: string): Promise<Uint8Array>
+  /**
+   * 그 세션의 도면 PDF 사본(마운트 경로가 pdfMount로 끝나는 파일), 세션이 만든 산출 파일,
+   * 처음 올린 도면 PDF(세션의 metadata.pdf_file_id)를 지운 뒤 세션을 지운다.
+   * 키트 파일(안내서·도구·생성기)은 다른 세션이 다시 쓰므로 지우지 않는다. 이미 없는 세션은 지워진 것으로 본다.
+   * 파일을 지우다 실패하면 세션을 남긴 채 던진다(다시 부르면 이어서 지운다).
+   */
+  deleteSession(sessionId: string, pdfMount: string): Promise<void>
+  /** 올린 파일 하나를 지운다(세션을 만들지 못해 주인이 없어진 도면 PDF). 이미 없으면 지운 것으로 본다. */
+  deleteFile(fileId: string): Promise<void>
 }

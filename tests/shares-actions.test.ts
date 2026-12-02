@@ -19,7 +19,7 @@ vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({ get: () => undefi
 vi.mock('@/lib/auth/session', () => ({ requireUser: fake.requireUser }))
 vi.mock('@/lib/supabase/server', () => ({ createClient: fake.createClient }))
 
-import { createShare, getShare, reissueShare, revokeShare, setSharePrices } from '@/lib/actions/shares'
+import { createShare, getShare, reissueShare, revokeShare } from '@/lib/actions/shares'
 
 const HOUSE = '3f2b8c1e-9a4d-4c2b-8e1f-2a3b4c5d6e7f'
 const SHARE = '9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d'
@@ -68,14 +68,13 @@ beforeEach(() => {
 })
 
 describe('로그인하지 않으면', () => {
-  it('다섯 action 모두 DB를 부르지 않고 거부된다', async () => {
+  it('네 action 모두 DB를 부르지 않고 거부된다', async () => {
     fake.signedIn = false
     const calls = [
       () => getShare(HOUSE),
       () => createShare(HOUSE),
       () => revokeShare(SHARE),
       () => reissueShare(HOUSE),
-      () => setSharePrices(SHARE, true),
     ]
     for (const call of calls) await expect(call()).rejects.toThrow('NEXT_REDIRECT')
     expect(fake.createClient).not.toHaveBeenCalled()
@@ -89,11 +88,6 @@ describe('입력 검증', () => {
     expect(await createShare('nope')).toMatchObject({ ok: false, error: { code: 'validation' } })
     expect(await revokeShare('nope')).toMatchObject({ ok: false, error: { code: 'validation' } })
     expect(await reissueShare('nope')).toMatchObject({ ok: false, error: { code: 'validation' } })
-    expect(await setSharePrices('nope', true)).toMatchObject({ ok: false, error: { code: 'validation' } })
-    expect(await setSharePrices(SHARE, 'yes' as unknown as boolean)).toMatchObject({
-      ok: false,
-      error: { code: 'validation', fields: ['show'] },
-    })
     expect(fake.queries).toHaveLength(0)
   })
 })
@@ -103,7 +97,7 @@ describe('getShare', () => {
     fake.results = [{ data: row(), error: null }]
     expect(await getShare(HOUSE)).toEqual({
       ok: true,
-      data: { id: SHARE, token: 'a'.repeat(43), showPrices: false, createdAt: CREATED },
+      data: { id: SHARE, token: 'a'.repeat(43), createdAt: CREATED },
     })
     const [query] = fake.queries
     expect(args(query, 'from')).toEqual(['house_shares'])
@@ -142,7 +136,7 @@ describe('createShare', () => {
     fake.results = [{ data: row('b'.repeat(43), true), error: null }]
     expect(await createShare(HOUSE)).toEqual({
       ok: true,
-      data: { id: SHARE, token: 'b'.repeat(43), showPrices: true, createdAt: CREATED },
+      data: { id: SHARE, token: 'b'.repeat(43), createdAt: CREATED },
     })
     expect(fake.queries).toHaveLength(1)
     expect(methods(fake.queries[0])).not.toContain('insert')
@@ -185,13 +179,13 @@ describe('revokeShare', () => {
 })
 
 describe('reissueShare', () => {
-  it('살아 있는 링크를 끈 다음 새 링크를 만든다(금액 표시는 이어 간다)', async () => {
+  it('살아 있는 링크를 끈 다음 새 링크를 만든다(예전 링크의 금액 표시는 잇지 않는다)', async () => {
     fake.results = [
       { data: [{ show_prices: true }], error: null },
       { data: row('d'.repeat(43), true), error: null },
     ]
     const result = await reissueShare(HOUSE)
-    expect(result).toMatchObject({ ok: true, data: { token: 'd'.repeat(43), showPrices: true } })
+    expect(result).toEqual({ ok: true, data: { id: SHARE, token: 'd'.repeat(43), createdAt: CREATED } })
 
     expect(fake.queries).toHaveLength(2)
     const [revoke, insert] = fake.queries
@@ -200,7 +194,7 @@ describe('reissueShare', () => {
     expect(args(revoke, 'is')).toEqual(['revoked_at', null])
     const [payload] = args(insert, 'insert') as [{ token: string; show_prices: boolean }]
     expect(payload.token).toMatch(TOKEN_RE)
-    expect(payload.show_prices).toBe(true)
+    expect(payload.show_prices).toBe(false)
   })
 
   it('끄기가 실패하면 새로 만들지 않는다', async () => {
@@ -216,21 +210,5 @@ describe('reissueShare', () => {
     ]
     expect(await reissueShare(HOUSE)).toMatchObject({ ok: false, error: { code: 'internal' } })
     expect(methods(fake.queries[1])).toContain('insert')
-  })
-})
-
-describe('setSharePrices', () => {
-  it('살아 있는 링크의 show_prices만 바꾼다', async () => {
-    fake.results = [{ data: [row('e'.repeat(43), true)], error: null }]
-    expect(await setSharePrices(SHARE, true)).toMatchObject({ ok: true, data: { showPrices: true } })
-    const [query] = fake.queries
-    expect(args(query, 'update')).toEqual([{ show_prices: true }])
-    expect(args(query, 'eq')).toEqual(['id', SHARE])
-    expect(args(query, 'is')).toEqual(['revoked_at', null])
-  })
-
-  it('바뀐 행이 0개면 실패다', async () => {
-    fake.results = [{ data: [], error: null }]
-    expect(await setSharePrices(SHARE, false)).toMatchObject({ ok: false, error: { code: 'not_found' } })
   })
 })

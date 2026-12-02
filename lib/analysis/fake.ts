@@ -192,6 +192,10 @@ export function createFakeApi(options: { dir?: string } = {}): AnalysisApi {
       out('log.md', 'log.md')
       return files
     },
+    async deleteSession() {
+      // 가짜 세션은 Anthropic에 없다. 지울 것이 없다.
+    },
+    async deleteFile() {},
     async downloadFile(fileId) {
       const name = fileId.startsWith(OUT_PREFIX) ? fileId.slice(OUT_PREFIX.length) : ''
       if (!SAFE_NAME.test(name)) throw new Error('내려받을 수 없는 파일입니다')

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { CATS, emptyEstimate, type Estimate } from '@/lib/houses/estimate'
 import { excludeKey, includedRows, ledgerTotals, type LedgerRow } from '@/lib/houses/ledger'
 
-// 장부 합계(lib/houses/ledger.ts). 뷰어와 같은 규칙: 제외 키, 켜진 옵션 항목, 층 필터, 문짝 산정 방식, 페인트 양.
+// 장부 합계(lib/houses/ledger.ts). 뷰어와 같은 규칙: 제외 키, 켜진 옵션 항목, 층 필터, 문짝 수.
 
 const model = {
   rows: [
@@ -41,7 +41,8 @@ describe('ledgerTotals', () => {
     const t = ledgerTotals(model, estimate())
     expect(t.areas).toEqual({ walls: 23, ceil: 12, doors: 7, clad: 30, eaves: 20 })
     expect(t.doorCount).toBe(2)
-    expect(t.amount).toBeNull()
+    // 금액·페인트 양은 Calculate 브랜치로 옮겼다. 합계는 면적과 문짝 수뿐이다.
+    expect(Object.keys(t).sort()).toEqual(['areas', 'doorCount'])
   })
 
   it('"층|대상ID|분류" 제외 키는 그 대상의 그 분류 줄만 뺀다', () => {
@@ -71,31 +72,15 @@ describe('ledgerTotals', () => {
     expect(ledgerTotals(model, estimate(), 2).areas).toEqual({ walls: 0, ceil: 0, doors: 0, clad: 0, eaves: 0 })
   })
 
-  it('페인트 양 = 면적 × 횟수 ÷ 도포율(횟수 기본 2)', () => {
-    const t = ledgerTotals(model, estimate({ coats: { walls: 3 }, spread: 12 }))
-    expect(t.litres.walls).toBeCloseTo((23 * 3) / 12, 10)
-    expect(t.litres.ceil).toBeCloseTo((12 * 2) / 12, 10)
-    expect(t.litres.eaves).toBeCloseTo((20 * 2) / 12, 10)
-  })
-
-  it('doorMode: area는 면적 × 단가, count는 서로 다른 문짝 수 × 개당 단가', () => {
-    const rates = { walls: 10, doors: 100 }
-    expect(ledgerTotals(model, estimate({ rates })).amount).toBeCloseTo(23 * 10 + 7 * 100, 10)
-    const count = ledgerTotals(model, estimate({ rates, doorMode: 'count' }))
-    expect(count.doorCount).toBe(2)
-    expect(count.amount).toBeCloseTo(23 * 10 + 2 * 100, 10)
-    // 문짝을 하나 제외하고 문 옵션 항목을 하나 켜면 개수도 따라간다.
+  it('문짝 수는 합계에 들어간 서로 다른 문짝 수다(제외와 옵션 항목을 따라간다)', () => {
+    expect(ledgerTotals(model, estimate()).doorCount).toBe(2)
     const changed = ledgerTotals(
       model,
-      estimate({ rates, doorMode: 'count', exclude: ['1|D1-2|doors'], items: [item({ id: 'D4', cat: 'doors', area: 6.53 })] }),
+      estimate({ exclude: ['1|D1-2|doors'], items: [item({ id: 'D4', cat: 'doors', area: 6.53 })] }),
     )
     expect(changed.doorCount).toBe(2)
     expect(changed.areas.doors).toBeCloseTo(3.5 + 6.53, 10)
-  })
-
-  it('단가가 있어도 수량이 0인 분류는 금액에 넣지 않고, 그런 분류뿐이면 null', () => {
-    expect(ledgerTotals(model, estimate({ rates: { walls: 10 }, exclude: ['*|*|walls'] })).amount).toBeNull()
-    expect(ledgerTotals(model, estimate({ rates: { walls: null, ceil: 2 } })).amount).toBe(24)
+    expect(ledgerTotals(model, estimate({ exclude: ['*|*|doors'] })).doorCount).toBe(0)
   })
 })
 
@@ -125,6 +110,9 @@ describe('Bellara 장부', () => {
     const total = CATS.reduce((s, c) => s + t.areas[c], 0)
     expect(total).toBeCloseTo(1140.3, 1)
     expect(t.doorCount).toBe(10)
+    // 견적 기능을 뺀 뒤에도 분류별 면적은 그대로다(5단계 작업 2, Review Focus 2). 화면에 보이던 값(소수 한 자리).
+    const shown = { walls: 541.7, ceil: 225.6, doors: 37.5, clad: 265.7, eaves: 69.9 }
+    for (const c of CATS) expect(Math.abs(t.areas[c] - shown[c])).toBeLessThan(0.05)
   })
 
   it('거실 벽과 이브스 전체를 빼면 분류별 합 = 남은 장부 줄의 합', () => {

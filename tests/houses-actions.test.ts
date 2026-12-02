@@ -111,7 +111,7 @@ describe('saveHouse', () => {
   it('입력에 섞여 온 model을 무시하고 generateModel(source)의 결과를 한 번의 update로 저장한다', async () => {
     fake.result = { data: [summaryRow], error: null }
     const forged = makeModel(99999)
-    const estimate = { ...emptyEstimate(), rates: { walls: 25 } }
+    const estimate = { ...emptyEstimate(), exclude: ['0|bed1|walls'] }
     const input = { source, estimate, status: 'confirmed' as const, model: forged }
 
     const result = await saveHouse(ID, input)
@@ -122,7 +122,7 @@ describe('saveHouse', () => {
     })
     expect(fake.generateModel).toHaveBeenCalledTimes(1)
     expect(fake.generateModel).toHaveBeenCalledWith(source)
-    expect(fake.tables).toEqual(['houses'])
+    expect(fake.tables).toEqual(['houses', 'houses']) // 저장된 estimate 읽기 + update
     expect(fake.calls.filter((c) => c.method === 'update')).toHaveLength(1)
     const [payload] = callArgs('update') as [Record<string, unknown>]
     expect(payload).toEqual({
@@ -157,7 +157,7 @@ describe('saveHouse', () => {
 
   it.each([
     ['uuid가 아닌 id', 'abc', { source, estimate: emptyEstimate(), status: 'draft' }, 'id'],
-    ['잘못된 견적 설정', ID, { source, estimate: { rates: { walls: -5 } }, status: 'draft' }, 'estimate'],
+    ['잘못된 도장 설정', ID, { source, estimate: { exclude: ['bed1|walls'] }, status: 'draft' }, 'estimate'],
     ['모르는 상태', ID, { source, estimate: emptyEstimate(), status: 'sent' }, 'status'],
     ['제목 없는 원본', ID, { source: { meta: { id: 'x' } }, estimate: emptyEstimate(), status: 'draft' }, 'source'],
   ])('%s은 생성기와 DB를 부르지 않는다', async (_name, id, input, field) => {
@@ -187,7 +187,7 @@ describe('saveHouse의 확인 표시(resolved)', () => {
     expect(result.ok).toBe(true)
     expect(fake.tables).toEqual(['houses', 'houses'])
     expect(fake.calls.map((c) => c.method)).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
-    expect(callArgs('select')).toEqual(['review'])
+    expect(callArgs('select')).toEqual(['estimate, review'])
     const [payload] = callArgs('update') as [{ review: unknown }]
     expect(payload.review).toEqual({ items: storedReview.items, resolved: { R1: true } })
   })
@@ -209,12 +209,30 @@ describe('saveHouse의 확인 표시(resolved)', () => {
     expect(JSON.stringify(payload)).not.toMatch(/onerror|끼워 넣은/)
   })
 
-  it('resolved를 주지 않으면 review를 읽지도 update에 넣지도 않는다', async () => {
-    fake.result = { data: [summaryRow], error: null }
+  it('resolved를 주지 않으면 review를 update에 넣지 않는다', async () => {
+    fake.results = [{ data: { estimate: {}, review: storedReview }, error: null }, { data: [summaryRow], error: null }]
     await saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft' })
-    expect(fake.calls.map((c) => c.method)).toEqual(['update', 'eq', 'select'])
+    expect(fake.calls.map((c) => c.method)).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
     const [payload] = callArgs('update') as [Record<string, unknown>]
     expect(payload).not.toHaveProperty('review')
+  })
+
+  // 저장된 estimate에는 이 앱이 읽지 않는 칸(Calculate 브랜치의 단가·횟수·도포율·문짝 방식)이 있을 수 있다.
+  // 저장할 때 그 칸을 지우면 되돌릴 수 없으므로 그대로 두고 exclude·items만 바꾼다.
+  it('저장된 estimate의 다른 칸(단가 등)은 그대로 두고 exclude·items만 바꾼다', async () => {
+    const stored = { rates: { walls: 25, ceil: null }, doorMode: 'count', coats: { walls: 3 }, spread: 12, exclude: ['*|*|eaves'], items: [] }
+    fake.results = [{ data: { estimate: stored, review: null }, error: null }, { data: [summaryRow], error: null }]
+    const result = await saveHouse(ID, { source, estimate: { exclude: ['0|bed1|walls'], items: [] }, status: 'draft' })
+    expect(result.ok).toBe(true)
+    const [payload] = callArgs('update') as [{ estimate: unknown }]
+    expect(payload.estimate).toEqual({ ...stored, exclude: ['0|bed1|walls'], items: [] })
+  })
+
+  it('저장된 estimate가 객체가 아니면(손으로 고친 행) 보낸 값만 쓴다', async () => {
+    fake.results = [{ data: { estimate: 'broken', review: null }, error: null }, { data: [summaryRow], error: null }]
+    await saveHouse(ID, { source, estimate: { exclude: [], items: [] }, status: 'draft' })
+    const [payload] = callArgs('update') as [{ estimate: unknown }]
+    expect(payload.estimate).toEqual({ exclude: [], items: [] })
   })
 
   it('집이 없으면(review를 읽어 0행) update하지 않고 not_found', async () => {
@@ -379,18 +397,13 @@ describe('createHouse', () => {
     })
   })
 
-  it('새 집의 견적 설정은 회사 기본 단가·횟수·도포율로 시작한다', async () => {
-    fake.result = { data: { ...summaryRow, default_rates: { walls: 16, ceil: 14, doorEach: 110 }, paint: { coats: 3, spread: 12 } }, error: null }
+  it('새 집의 도장 설정은 빈 값(제외 없음, 옵션 항목 없음)으로 시작하고 회사 단가를 읽지 않는다', async () => {
+    fake.result = { data: summaryRow, error: null }
     const result = await createHouse(source)
     expect(result.ok).toBe(true)
-    expect(fake.tables).toEqual(['company_settings', 'houses'])
+    expect(fake.tables).toEqual(['houses'])
     const [payload] = callArgs('insert') as [{ estimate: unknown }]
-    expect(payload.estimate).toEqual({
-      ...emptyEstimate(),
-      rates: { walls: 16, ceil: 14 },
-      coats: { walls: 3, ceil: 3, doors: 3, clad: 3, eaves: 3 },
-      spread: 12,
-    })
+    expect(payload.estimate).toEqual({ exclude: [], items: [] })
   })
 })
 

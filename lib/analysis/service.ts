@@ -2,7 +2,6 @@ import 'server-only'
 import { z } from 'zod'
 import { generateModel, type RenderModel } from '@/lib/generator/client'
 import type { Result } from '@/lib/actions/types'
-import { estimateFromCompany, settingsFromRow } from '@/lib/houses/company-settings'
 import { emptyEstimate } from '@/lib/houses/estimate'
 import { parseReview } from '@/lib/houses/review'
 import { parseSheets } from '@/lib/houses/sheets'
@@ -195,10 +194,13 @@ export async function start(ctx: ServiceContext, row: AnalysisRow): Promise<Anal
           ...kitFiles.files.map((f) => ({ fileId: f.file_id, mountPath: f.mount })),
         ],
         budgetCents: row.budget_cents,
-        metadata: { analysis_id: row.id },
+        // 세션에 붙는 것은 사본이다. 처음 올린 PDF의 ID를 적어 두어 세션을 지울 때 함께 지운다(deleteSession).
+        metadata: { analysis_id: row.id, pdf_file_id: uploadedPdf.id },
       })
       sessionId = session.id
     } catch (error) {
+      // 세션이 없으면 방금 올린 도면 PDF는 주인이 없다. 고객 도면이 남지 않게 지운다(실패해도 시작 오류를 가리지 않는다).
+      await ctx.api.deleteFile(uploadedPdf.id).catch(() => undefined)
       // 다시 쓴 키트 파일 ID가 지워졌을 수 있다. 다음 시작에서 다시 올리게 저장된 키트를 비운다.
       if (kitFiles.reused) await writeConfig(ctx, { kit: {} }).catch(() => undefined)
       throw error
@@ -402,11 +404,6 @@ const houseMetaSchema = z.looseObject({
   }),
 })
 
-async function companyEstimate(ctx: ServiceContext) {
-  const settings = await ctx.supabase.from('company_settings').select('default_rates, paint').eq('id', true).maybeSingle()
-  return settings.error ? emptyEstimate() : estimateFromCompany(settingsFromRow(settings.data))
-}
-
 async function listOutputs(ctx: ServiceContext, sessionId: string) {
   const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   // 대기로 바뀐 직후에는 파일 목록 반영이 1~3초 늦을 수 있다(문서). 비어 있으면 몇 번 다시 본다.
@@ -483,7 +480,7 @@ export async function collect(ctx: ServiceContext, row: AnalysisRow): Promise<An
         status: 'draft',
         source: house.value as Json,
         model: model.data as Json,
-        estimate: (await companyEstimate(ctx)) as Json,
+        estimate: emptyEstimate() as Json,
         review: { items: review.items, resolved: {} } as Json,
         sheets: sheets as Json,
         analysis_id: row.id,

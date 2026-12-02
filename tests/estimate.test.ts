@@ -1,28 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { coatsOf, DEFAULT_COATS, DEFAULT_SPREAD, emptyEstimate, parseEstimate } from '@/lib/houses/estimate'
+import { emptyEstimate, parseEstimate } from '@/lib/houses/estimate'
+
+// houses.estimate는 도장 제외(exclude)와 옵션 항목(items)만 읽고 쓴다.
+// 단가·횟수·도포율·문짝 방식은 Calculate 브랜치로 옮겼다(5단계 작업 2).
 
 describe('Estimate', () => {
   it('DB의 {}와 null은 기본값으로 채운다', () => {
-    const expected = { rates: {}, doorMode: 'area', exclude: [], coats: {}, spread: DEFAULT_SPREAD, items: [] }
+    const expected = { exclude: [], items: [] }
     expect(parseEstimate({})).toEqual({ ok: true, data: expected })
     expect(parseEstimate(null)).toEqual({ ok: true, data: expected })
     expect(emptyEstimate()).toEqual(expected)
-    expect(DEFAULT_SPREAD).toBe(14)
-  })
-
-  it('빠진 칸만 기본값으로 채우고 준 값은 그대로 둔다', () => {
-    const parsed = parseEstimate({ rates: { walls: 22.5, ceil: null }, coats: { walls: 3 } })
-    expect(parsed).toEqual({
-      ok: true,
-      data: {
-        rates: { walls: 22.5, ceil: null },
-        doorMode: 'area',
-        exclude: [],
-        coats: { walls: 3 },
-        spread: DEFAULT_SPREAD,
-        items: [],
-      },
-    })
   })
 
   it('기본값은 매번 새 객체다(서로 공유하지 않는다)', () => {
@@ -34,30 +21,33 @@ describe('Estimate', () => {
   })
 
   it('제외 키와 옵션 항목을 받는다', () => {
+    const items = [{ id: 'balc', name: { ko: '발코니 하부', en: 'Balcony soffit' }, cat: 'eaves', level: 1, area: 12.5, on: true }]
+    const parsed = parseEstimate({ exclude: ['1|bed1|walls', '*|*|eaves'], items })
+    expect(parsed).toEqual({ ok: true, data: { exclude: ['1|bed1|walls', '*|*|eaves'], items } })
+  })
+
+  it('한쪽 언어 이름만 있는 옵션 항목과 ref를 받는다', () => {
     const parsed = parseEstimate({
-      doorMode: 'count',
-      exclude: ['1|bed1|walls', '*|*|eaves'],
-      items: [{ id: 'balc', name: { ko: '발코니 하부', en: 'Balcony soffit' }, cat: 'eaves', level: 1, area: 12.5, on: true }],
+      items: [{ id: 'opt-d4', name: { ko: '현관문 D4', en: '' }, cat: 'doors', level: 1, area: 6.53, on: false, ref: 'CC-41' }],
     })
     expect(parsed.ok).toBe(true)
   })
 
+  // 예전에 저장된 집에는 단가 칸이 남아 있다. 읽을 때 오류 없이 버린다(값이 이상해도 보지 않는다).
   it.each([
-    ['음수 단가', { rates: { walls: -1 } }],
-    ['모르는 분류의 단가', { rates: { roof: 10 } }],
-    ['숫자가 아닌 단가', { rates: { walls: '20' } }],
-    ['모르는 분류의 횟수', { coats: { tile: 2 } }],
-    ['0회', { coats: { walls: 0 } }],
-    ['음수 횟수', { coats: { ceil: -2 } }],
-    ['소수 횟수', { coats: { ceil: 1.5 } }],
-    ['도포율 0', { spread: 0 }],
-    ['음수 도포율', { spread: -14 }],
-    ['모르는 문짝 산정 방식', { doorMode: 'weight' }],
+    ['단가·횟수·도포율·문짝 방식', { rates: { walls: 22.5, ceil: null }, doorMode: 'count', coats: { walls: 3 }, spread: 12 }],
+    ['모양이 틀린 예전 칸', { rates: { walls: -1, roof: '20' }, doorMode: 'weight', coats: { tile: 0 }, spread: -14 }],
+  ])('예전 견적 칸(%s)은 버리고 읽는다', (_name, legacy) => {
+    const parsed = parseEstimate({ ...legacy, exclude: ['1|bed1|walls'] })
+    expect(parsed).toEqual({ ok: true, data: { exclude: ['1|bed1|walls'], items: [] } })
+  })
+
+  it.each([
     ['제외 키 모양', { exclude: ['bed1|walls'] }],
     ['제외 키의 모르는 분류', { exclude: ['1|bed1|tile'] }],
     ['옵션 항목의 모르는 분류', { items: [{ id: 'x', name: { ko: 'x', en: 'x' }, cat: 'tile', level: 0, area: 1, on: true }] }],
     ['옵션 항목의 음수 면적', { items: [{ id: 'x', name: { ko: 'x', en: 'x' }, cat: 'walls', level: 0, area: -1, on: true }] }],
-    ['객체가 아님', 'rates'],
+    ['객체가 아님', 'exclude'],
     [
       '겹치는 옵션 항목 id',
       {
@@ -72,20 +62,5 @@ describe('Estimate', () => {
     ['소수 층 번호', { items: [{ id: 'x', name: { ko: 'x', en: 'x' }, cat: 'walls', level: 1.5, area: 1, on: true }] }],
   ])('%s은 거부한다', (_name, value) => {
     expect(parseEstimate(value).ok).toBe(false)
-  })
-})
-
-describe('Estimate 보강분(작업 6)', () => {
-  it('한쪽 언어 이름만 있는 옵션 항목과 ref를 받는다', () => {
-    const parsed = parseEstimate({
-      items: [{ id: 'opt-d4', name: { ko: '현관문 D4', en: '' }, cat: 'doors', level: 1, area: 6.53, on: false, ref: 'CC-41' }],
-    })
-    expect(parsed.ok).toBe(true)
-  })
-
-  it('coatsOf는 적지 않은 분류에 기본 2회를 준다', () => {
-    expect(coatsOf({ coats: { walls: 3 } }, 'walls')).toBe(3)
-    expect(coatsOf({ coats: { walls: 3 } }, 'ceil')).toBe(DEFAULT_COATS)
-    expect(DEFAULT_COATS).toBe(2)
   })
 })

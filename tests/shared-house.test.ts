@@ -62,28 +62,26 @@ describe('loadSharedHouse', () => {
     expect(fake.rpc).toHaveBeenCalledWith('get_shared_house', { p_token: TOKEN })
   })
 
-  it('show_prices:false인데 rates가 섞여 와도 결과에 rates가 없다(Review Focus 5)', async () => {
+  // 금액은 Calculate 브랜치로 옮겼다. 금액 표시가 켜진 예전 링크라도 단가는 나가지 않는다(5단계 작업 2, Review Focus 3).
+  it.each([false, true])('show_prices:%s 어느 쪽이든 결과에 단가·금액 칸이 없다', async (showPrices) => {
     fake.rpc.mockResolvedValue({
-      data: shared(false, { rates: { walls: 23.5, ceil: 18 }, exclude: ['0|bed1|walls'], coats: { walls: 3 } }),
+      data: shared(showPrices, { rates: { walls: 23.5, ceil: 18 }, exclude: ['0|bed1|walls'], coats: { walls: 3 }, spread: 12, doorMode: 'count' }),
       error: null,
     })
     const house = await loadSharedHouse(TOKEN)
-    expect(house).not.toBeNull()
-    expect(house?.showPrices).toBe(false)
-    expect(house?.estimate).not.toHaveProperty('rates')
-    expect(house?.estimate.exclude).toEqual(['0|bed1|walls'])
-    expect(house?.estimate.coats).toEqual({ walls: 3 })
+    expect(house).toMatchObject({ title: '4 Bellara Avenue', status: 'draft', model: { meta: { id: 'bellara' } } })
+    expect(house).not.toHaveProperty('showPrices')
+    expect(house?.estimate).toEqual({ exclude: ['0|bed1|walls'], items: [] })
     const text = JSON.stringify(house)
-    expect(text).not.toContain('"rates"')
-    expect(text).not.toContain('23.5')
+    for (const word of ['"rates"', '23.5', '"coats"', '"spread"', '"doorMode"', 'show_prices']) expect(text).not.toContain(word)
   })
 
-  it('show_prices:true면 rates가 있다', async () => {
-    fake.rpc.mockResolvedValue({ data: shared(true, { rates: { walls: 23.5 } }), error: null })
+  // 내부 메모(5단계 작업 6)는 직원만 본다. 공유 결과에는 그 자리가 없다.
+  it('결과에 메모(notes)가 없다. DB가 실수로 내려도 버린다', async () => {
+    fake.rpc.mockResolvedValue({ data: { ...shared(false, {}), notes: [{ body: 'internal-note-text' }] }, error: null })
     const house = await loadSharedHouse(TOKEN)
-    expect(house?.showPrices).toBe(true)
-    expect(house?.estimate.rates).toEqual({ walls: 23.5 })
-    expect(house).toMatchObject({ title: '4 Bellara Avenue', status: 'draft', model: { meta: { id: 'bellara' } } })
+    expect(house).not.toHaveProperty('notes')
+    expect(JSON.stringify(house)).not.toContain('internal-note-text')
   })
 
   it('결과에 source(집 원본)가 없다. DB가 실수로 내려도 버린다', async () => {

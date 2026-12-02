@@ -93,6 +93,40 @@ export type Database = {
         }
         Relationships: []
       }
+      house_notes: {
+        Row: {
+          id: string
+          house_id: string
+          body: string
+          author: string | null
+          created_by: string | null
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          house_id: string
+          body: string
+          author?: string | null
+          created_by?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'house_notes_house_id_fkey'
+            columns: ['house_id']
+            isOneToOne: false
+            referencedRelation: 'houses'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       house_shares: {
         Row: {
           id: string

@@ -1,14 +1,14 @@
 'use client'
 
 import { useId, useRef, useState, useSyncExternalStore, useTransition } from 'react'
-import { createShare, reissueShare, revokeShare, setSharePrices, type ShareLink } from '@/lib/actions/shares'
+import { createShare, reissueShare, revokeShare, type ShareLink } from '@/lib/actions/shares'
 import type { Result } from '@/lib/actions/types'
 import { urlWithView } from '@/lib/houses/view'
 import { useHouseEditor } from './house-editor'
 import { Icon } from './icons'
 
 // 집 화면의 공유 링크 패널(작업 7). HouseEditor의 sharePanel 자리에 들어간다.
-// 상태: 링크 없음 / 켜짐. 켜져 있으면 링크 글자, 링크 복사, 지금 보는 화면으로 복사, 금액 표시, 링크 끄기, 새로 발급.
+// 상태: 링크 없음 / 켜짐. 켜져 있으면 링크 글자, 링크 복사, 지금 보는 화면으로 복사, 링크 끄기, 새로 발급.
 // - 링크의 기준 주소는 NEXT_PUBLIC_SITE_URL, 없으면 지금 창의 origin.
 // - 복사 결과는 글자로 알린다(role="status"). 클립보드가 막혀 있으면 주소 칸을 선택해 직접 복사하게 한다.
 // - 링크 끄기·새로 발급은 이전 주소가 바로 못 쓰게 되므로 확인을 거친다.
@@ -30,10 +30,6 @@ export type SharePanelText = {
   copiedView: string
   copyFailed: string
   viewLinkLabel: string
-  prices: string
-  pricesHint: string
-  pricesOn: string
-  pricesOff: string
   revoke: string
   revokeConfirm: string
   revoked: string
@@ -128,12 +124,6 @@ export function SharePanel({
     run(() => reissueShare(houseId), text.reissued)
   }
 
-  function togglePrices(show: boolean) {
-    if (!share) return
-    const shareId = share.id
-    run(() => setSharePrices(shareId, show), show ? text.pricesOn : text.pricesOff)
-  }
-
   async function copy(value: string, done: string, field: () => HTMLInputElement | null) {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard')
@@ -165,7 +155,6 @@ export function SharePanel({
   const titleId = `${id}-title`
   const linkId = `${id}-link`
   const viewLinkId = `${id}-view-link`
-  const pricesHintId = `${id}-prices-hint`
   const viewHintId = `${id}-view-hint`
 
   return (
@@ -240,23 +229,6 @@ export function SharePanel({
               />
             </div>
           ) : null}
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-[9px] font-semibold text-ink has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
-              <input
-                type="checkbox"
-                checked={share.showPrices}
-                disabled={pending}
-                onChange={(event) => togglePrices(event.currentTarget.checked)}
-                aria-describedby={pricesHintId}
-                className="h-[20px] w-[20px] flex-none accent-[var(--deep)]"
-              />
-              {text.prices}
-            </label>
-            <p id={pricesHintId} className="m-0 min-w-0 flex-1 basis-[220px] text-[12px] text-muted">
-              {text.pricesHint}
-            </p>
-          </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
             <button type="button" onClick={revoke} disabled={pending} className={secondary}>

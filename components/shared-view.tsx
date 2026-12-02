@@ -6,7 +6,8 @@ import type { ViewState } from '@/lib/houses/view'
 import type { Lang } from '@/lib/i18n'
 import type { HouseStatus } from '@/lib/supabase/database.types'
 import { Icon } from './icons'
-import { ViewerHost, type ViewerEstimate } from './viewer-host'
+import type { Estimate } from '@/lib/houses/estimate'
+import { ViewerHost } from './viewer-host'
 
 // 공유 보기(로그인 없음). 뷰어를 보기 전용으로 올리고, 뷰어 자체 머리글(탭·언어·뷰 공유)을 쓴다.
 // - 보기 상태는 주소의 쿼리로 시작하고, 바뀌면 ViewerHost가 주소에 반영한다(history.replaceState).
@@ -27,15 +28,13 @@ export type SharedViewText = {
 export function SharedView({
   model,
   estimate,
-  showPrices,
   status,
   view,
   lang: initialLang,
   text,
 }: {
   model: RenderModel
-  estimate: ViewerEstimate
-  showPrices: boolean
+  estimate: Estimate
   status: HouseStatus
   view: ViewState
   lang: Lang
@@ -75,7 +74,6 @@ export function SharedView({
         lang={lang}
         onView={handleView}
         editable={false}
-        showPrices={showPrices}
         chrome
         text={{ label: t.viewerLabel, loading: t.viewerLoading, failed: t.viewerFailed, retry: t.viewerRetry }}
       />

@@ -269,6 +269,63 @@ describe.skipIf(!configured)('RLS 통합 시험(실제 Supabase, service role �
     expect(missing).toMatchObject({ data: null, error: null })
   })
 
+  // 내부 메모(5단계 작업 6, supabase/migrations/20261203000000_house_notes.sql).
+  it('house_notes: 쓴 사람은 서버가 적고, 남의 메모는 고치거나 지우지 못하며(admin은 가능), 집을 지우면 함께 사라진다', async () => {
+    const houseId = await staffHouse('notes')
+    const otherHouseId = await staffHouse('notes-other')
+    const staff = users.staff.client
+    const admin = users.admin.client
+
+    // 남의 이름·이메일로 넣어도 서버가 로그인한 사람으로 적는다.
+    const mine = await staff
+      .from('house_notes')
+      .insert({ house_id: houseId, body: `staff note ${run}`, author: 'forged@example.test', created_by: users.admin.id })
+      .select('id, author, created_by')
+      .single()
+    expect(mine.error).toBeNull()
+    if (!mine.data) throw new Error('메모를 만들지 못했다')
+    expect(mine.data).toMatchObject({ author: accounts.staff.email, created_by: users.staff.id })
+    const theirs = await admin.from('house_notes').insert({ house_id: houseId, body: `admin note ${run}` }).select('id').single()
+    expect(theirs.error).toBeNull()
+    if (!theirs.data) throw new Error('메모를 만들지 못했다')
+
+    // anon은 읽지도 넣지도 못한다.
+    const anonRead = await anon.from('house_notes').select('id').eq('house_id', houseId)
+    expect(anonRead.data ?? []).toHaveLength(0)
+    expect((await anon.from('house_notes').insert({ house_id: houseId, body: 'anon' })).error).not.toBeNull()
+
+    // 빈 글과 2,000자를 넘는 글은 DB가 거절한다.
+    expect((await staff.from('house_notes').insert({ house_id: houseId, body: '   ' })).error).not.toBeNull()
+    expect((await staff.from('house_notes').insert({ house_id: houseId, body: 'a'.repeat(2001) })).error).not.toBeNull()
+
+    // 쓴 사람은 body만 고친다. 다른 집으로 옮길 수 없다(고칠 수 있는 칸은 body뿐).
+    const edited = await staff.from('house_notes').update({ body: 'edited' }).eq('id', mine.data.id).select('body, created_by')
+    expect(edited.error).toBeNull()
+    expect(edited.data).toEqual([{ body: 'edited', created_by: users.staff.id }])
+    // Update 타입에는 body만 있다. 타입을 속여 다른 칸을 보내도 DB가 거절하는지 본다.
+    const moved = await staff
+      .from('house_notes')
+      .update({ house_id: otherHouseId } as never)
+      .eq('id', mine.data.id)
+      .select('id')
+    expect(moved.error).not.toBeNull()
+
+    // staff는 admin의 메모를 고치거나 지우지 못한다.
+    expectNoRowsWritten(await staff.from('house_notes').update({ body: 'x' }).eq('id', theirs.data.id).select())
+    expectNoRowsWritten(await staff.from('house_notes').delete().eq('id', theirs.data.id).select())
+
+    // admin은 staff의 메모를 고치고 지운다.
+    const adminEdit = await admin.from('house_notes').update({ body: 'by admin' }).eq('id', mine.data.id).select('body, created_by')
+    expect(adminEdit.data).toEqual([{ body: 'by admin', created_by: users.staff.id }])
+    const adminDelete = await admin.from('house_notes').delete().eq('id', mine.data.id).select('id')
+    expect(adminDelete.data).toEqual([{ id: mine.data.id }])
+
+    // 집을 지우면 메모도 사라진다(on delete cascade).
+    expect((await admin.from('houses').delete().eq('id', houseId).select('id')).data).toEqual([{ id: houseId }])
+    const left = await admin.from('house_notes').select('id').eq('house_id', houseId)
+    expect(left.data).toHaveLength(0)
+  })
+
   it('admin은 houses를 지우고, 그 집의 공유 링크도 함께 사라진다', async () => {
     const houseId = await staffHouse('admin-delete')
     const live = await staffShare(houseId)

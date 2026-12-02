@@ -12,20 +12,17 @@ import { requireSupabaseBrowserConfig } from '@/lib/supabase/env'
 //   * 토큰 모양이 틀리면 DB를 부르지 않고 null.
 //   * 없는 토큰과 꺼진 토큰은 함수가 똑같이 null을 준다(구별하지 않는다, Review Focus 1).
 //   * DB 오류·형식이 틀린 결과는 null이 아니라 SharedHouseUnavailableError다(없는 링크와 장애를 섞지 않는다).
-//   * show_prices가 꺼져 있으면 estimate.rates를 여기서도 한 번 더 지운다(Review Focus 5).
+//   * 금액은 내보내지 않는다. show_prices가 켜진 예전 링크라도 estimate에서 도장 제외·옵션 항목만 남긴다
+//     (parseEstimate가 단가 칸을 버린다. 5단계 작업 2, Review Focus 3).
 //   * 결과에 집 원본(source)은 없다(필요한 키만 골라 담는다).
-
-/** 금액을 숨기면 rates 키 자체가 없다(빈 객체도 내려 보내지 않는다). */
-export type SharedEstimate = Omit<Estimate, 'rates'> & { rates?: Estimate['rates'] }
 
 export type SharedHouse = {
   title: string
   locality: string | null
   status: HouseStatus
   updatedAt: string
-  showPrices: boolean
   model: RenderModel
-  estimate: SharedEstimate
+  estimate: Estimate
 }
 
 export class SharedHouseUnavailableError extends Error {
@@ -50,7 +47,6 @@ const resultSchema = z.object({
   locality: z.string().nullable(),
   status: z.enum(['draft', 'confirmed']),
   updated_at: z.string(),
-  show_prices: z.boolean(),
   model: renderModelSchema,
   estimate: z.unknown(),
 })
@@ -64,10 +60,9 @@ function anonClient() {
   })
 }
 
-function sharedEstimate(raw: unknown, showPrices: boolean): SharedEstimate {
+function sharedEstimate(raw: unknown): Estimate {
   const parsed = parseEstimate(raw)
-  const { rates, ...rest } = parsed.ok ? parsed.data : emptyEstimate()
-  return showPrices ? { ...rest, rates } : rest
+  return parsed.ok ? parsed.data : emptyEstimate()
 }
 
 /** 살아 있는 공유 토큰이면 보기 전용 집, 아니면 null. DB를 읽지 못하면 SharedHouseUnavailableError. */
@@ -93,8 +88,7 @@ export async function loadSharedHouse(token: string): Promise<SharedHouse | null
     locality: row.locality,
     status: row.status,
     updatedAt: row.updated_at,
-    showPrices: row.show_prices,
     model: row.model,
-    estimate: sharedEstimate(row.estimate, row.show_prices),
+    estimate: sharedEstimate(row.estimate),
   }
 }

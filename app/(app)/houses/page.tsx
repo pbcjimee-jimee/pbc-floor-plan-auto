@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { DeleteButton, type DeleteButtonText } from '@/components/delete-button'
 import { Icon } from '@/components/icons'
 import { AnalysisStatusBadge, StatusBadge } from '@/components/status-badge'
 import { listAnalyses, type AnalysisView } from '@/lib/actions/analyses'
@@ -22,16 +23,22 @@ const linkButton =
 
 // 최근 분석(작업 D). DB에 적힌 마지막 상태를 보인다(이 화면은 상태를 묻지 않는다).
 // 끝난 것 중 집이 있으면 집으로, 그 밖에는 진행 화면으로 간다. 파일 이름은 고객 PDF의 이름이라 글자로만 그린다.
+// 관리자에게는 집이 없는 분석(만들다 만 것·실패·멈춤)에 삭제 버튼을 보인다. 집이 딸린 분석은 집을 지울 때 함께 지워진다.
+const BUSY = new Set(['starting', 'running', 'collecting'])
+
 function RecentAnalyses({
   analyses,
   t,
   date,
   usd,
+  deleteText,
 }: {
   analyses: AnalysisView[]
   t: Messages['analysis']
   date: Intl.DateTimeFormat
   usd: Intl.NumberFormat
+  /** 관리자일 때만 준다(삭제 버튼의 글자). */
+  deleteText: DeleteButtonText | null
 }) {
   const l = t.list
   return (
@@ -57,7 +64,7 @@ function RecentAnalyses({
               <th scope="col" className={`${headClass} w-[140px] max-[640px]:hidden`}>
                 {l.colCost}
               </th>
-              <th scope="col" className={`${headClass} w-[130px] text-right max-[640px]:w-[104px]`}>
+              <th scope="col" className={`${headClass} text-right ${deleteText ? 'w-[230px] max-[640px]:w-[156px]' : 'w-[130px] max-[640px]:w-[104px]'}`}>
                 <span className="sr-only">{l.colOpen}</span>
               </th>
             </tr>
@@ -101,10 +108,15 @@ function RecentAnalyses({
                   <td className={`${cellClass} text-[13px] text-muted max-[640px]:hidden`}>{created}</td>
                   <td className={`${cellClass} text-[13px] max-[640px]:hidden`}>{cost}</td>
                   <td className={`${cellClass} text-right`}>
-                    <Link href={href} className={`${linkButton} text-center leading-[1.2]`}>
-                      {label}
-                      <span className="sr-only">: {a.pdfName}</span>
-                    </Link>
+                    <span className="flex flex-wrap items-center justify-end gap-2">
+                      <Link href={href} className={`${linkButton} text-center leading-[1.2]`}>
+                        {label}
+                        <span className="sr-only">: {a.pdfName}</span>
+                      </Link>
+                      {deleteText && !a.houseId && !BUSY.has(a.status) ? (
+                        <DeleteButton kind="analysis" id={a.id} name={a.pdfName} text={deleteText} />
+                      ) : null}
+                    </span>
                   </td>
                 </tr>
               )
@@ -120,10 +132,30 @@ function RecentAnalyses({
 // (같은 표를 유지하고 가로로 넘치지 않게). 위에 "새 도면 분석"(주요 동작), 아래에 최근 분석.
 export default async function HousesPage() {
   // 레이아웃은 화면을 옮길 때 다시 그려지지 않으므로 페이지도 직접 확인한다.
-  await requireUser()
+  const user = await requireUser()
   const lang = await getLang()
   const messages = getMessages(lang)
   const t = messages.houses
+  // 삭제는 관리자만(서버 action과 DB 권한도 같다).
+  const r = messages.remove
+  const deleteText = (kind: 'house' | 'analysis'): DeleteButtonText | null =>
+    user.role !== 'admin'
+      ? null
+      : {
+          button: r.button,
+          title: kind === 'house' ? r.houseTitle : r.analysisTitle,
+          intro: kind === 'house' ? r.houseIntro : r.analysisIntro,
+          items: kind === 'house' ? r.houseItems : r.analysisItems,
+          target: r.target,
+          cancel: r.cancel,
+          confirm: r.confirm,
+          working: r.working,
+          done: r.done,
+          doneSkipped: r.doneSkipped,
+          close: r.close,
+          failed: messages.errors.deleteFailed,
+        }
+  const houseDelete = deleteText('house')
   const [result, analyses] = await Promise.all([listHouses(), listAnalyses()])
   const usd = new Intl.NumberFormat(lang === 'en' ? 'en-AU' : 'ko-KR', {
     style: 'currency',
@@ -141,7 +173,11 @@ export default async function HousesPage() {
     <div className={pageClass}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-[26px] max-[735px]:py-5">
         <div className="flex flex-wrap items-baseline gap-x-4">
-          <h1 className="m-0 font-serif text-[clamp(36px,3.3vw,55px)] font-normal leading-[1.12] tracking-[-1.8px] max-[735px]:text-[35px]">
+          {/* tabIndex: 집·분석을 지운 뒤 포커스를 여기로 옮긴다(지운 줄의 버튼은 사라진다). */}
+          <h1
+            tabIndex={-1}
+            className="m-0 font-serif text-[clamp(36px,3.3vw,55px)] font-normal leading-[1.12] tracking-[-1.8px] max-[735px]:text-[35px]"
+          >
             {t.title}
           </h1>
           {result.ok && result.data.length > 0 ? <p className="m-0 text-muted">{t.count(result.data.length)}</p> : null}
@@ -186,7 +222,7 @@ export default async function HousesPage() {
                 <th scope="col" className={`${headClass} w-[200px] max-[640px]:hidden`}>
                   {t.colUpdated}
                 </th>
-                <th scope="col" className={`${headClass} w-[110px] text-right max-[640px]:w-[84px]`}>
+                <th scope="col" className={`${headClass} text-right ${houseDelete ? 'w-[210px] max-[640px]:w-[136px]' : 'w-[110px] max-[640px]:w-[84px]'}`}>
                   <span className="sr-only">{t.colOpen}</span>
                 </th>
               </tr>
@@ -214,14 +250,17 @@ export default async function HousesPage() {
                     <td className={`${cellClass} max-[640px]:hidden`}>{status}</td>
                     <td className={`${cellClass} text-[13px] text-muted max-[640px]:hidden`}>{updated}</td>
                     <td className={`${cellClass} text-right`}>
-                      <Link
-                        href={`/houses/${house.id}`}
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-[6px] rounded-[var(--r-button)] border border-[var(--line-control)] bg-[var(--surface-white)] px-[12px] font-semibold text-ink no-underline hover:brightness-[.92] active:translate-y-px"
-                      >
-                        {t.open}
-                        <span className="sr-only">: {house.title}</span>
-                        <Icon name="arrow" size={15} className="max-[640px]:hidden" />
-                      </Link>
+                      <span className="flex flex-wrap items-center justify-end gap-2">
+                        <Link
+                          href={`/houses/${house.id}`}
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-[6px] rounded-[var(--r-button)] border border-[var(--line-control)] bg-[var(--surface-white)] px-[12px] font-semibold text-ink no-underline hover:brightness-[.92] active:translate-y-px"
+                        >
+                          {t.open}
+                          <span className="sr-only">: {house.title}</span>
+                          <Icon name="arrow" size={15} className="max-[640px]:hidden" />
+                        </Link>
+                        {houseDelete ? <DeleteButton kind="house" id={house.id} name={house.title} text={houseDelete} /> : null}
+                      </span>
                     </td>
                   </tr>
                 )
@@ -232,7 +271,7 @@ export default async function HousesPage() {
       )}
 
       {analyses.ok && analyses.data.length > 0 ? (
-        <RecentAnalyses analyses={analyses.data} t={messages.analysis} date={date} usd={usd} />
+        <RecentAnalyses analyses={analyses.data} t={messages.analysis} date={date} usd={usd} deleteText={deleteText('analysis')} />
       ) : !analyses.ok ? (
         <p role="alert" className="mt-10 flex items-start gap-2 text-[13px]">
           <Icon name="alert" size={16} className="mt-px text-[var(--invalid)]" />

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { DbClient } from '@/lib/analysis/types'
 
 // 분석 시험용 메모리 Supabase. 서비스와 action이 쓰는 만큼만 흉내 낸다:
-//   from(t).select/insert/update + eq/is/order/limit/single/maybeSingle, storage.from(b).download/upload/info
+//   from(t).select/insert/update/delete + eq/is/order/limit/single/maybeSingle, storage.from(b).download/upload/info/list/remove
+// 외래 키의 on delete cascade(공유 링크·메모)는 흉내 내지 않는다.
 // 한 번의 갱신(조건 확인과 적용)은 한 번에 일어난다. 그래서 조건부 갱신의 경쟁을 실제 DB처럼 시험할 수 있다.
 
 type Row = Record<string, unknown>
@@ -34,7 +35,6 @@ export class MemoryDb {
     analyses: [],
     analysis_config: [{ id: true, agent_id: null, agent_version: null, agent_hash: null, environment_id: null, environment_hash: null, kit: {} }],
     houses: [],
-    company_settings: [{ id: true, default_rates: { walls: 30 }, paint: { coats: 2, spread: 14 } }],
   }
   storage: Record<string, Map<string, { data: Uint8Array; contentType?: string }>> = {
     drawings: new Map(),
@@ -44,6 +44,10 @@ export class MemoryDb {
   calls: string[] = []
   /** 미리보기 올리기를 실패시킬 경로 */
   failUploads = new Set<string>()
+  /** 파일 지우기를 실패시킬 버킷 */
+  failRemove = new Set<string>()
+  /** 행 지우기를 권한 없음처럼 0행으로 끝낼 표(RLS는 오류 없이 0행을 돌려준다) */
+  denyDelete = new Set<string>()
 
   private clock = Date.UTC(2026, 10, 30, 0, 0, 0)
 
@@ -72,6 +76,12 @@ export class MemoryDb {
     return { ...row }
   }
 
+  addHouse(patch: Row = {}): Row {
+    const row: Row = { ...DEFAULTS.houses(), id: randomUUID(), title: 'Test house', status: 'draft', created_at: this.stamp(), updated_at: this.stamp(), ...patch }
+    this.tables.houses.push(row)
+    return { ...row }
+  }
+
   client(): DbClient {
     const db: MemoryDb = this // eslint-disable-line @typescript-eslint/no-this-alias
     const from = (table: string) => new Query(db, table)
@@ -93,6 +103,20 @@ export class MemoryDb {
           const file = db.storage[bucket].get(path)
           return file ? { data: { size: file.data.byteLength }, error: null } : { data: null, error: { message: 'not found' } }
         },
+        // 폴더 바로 아래의 파일만(실제 Storage의 list와 같다).
+        list: async (folder: string) => {
+          db.calls.push(`storage.${bucket}.list`)
+          const prefix = `${folder}/`
+          const names = [...db.storage[bucket].keys()].filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/'))
+          return { data: names.map((k) => ({ name: k.slice(prefix.length) })), error: null }
+        },
+        // 없는 경로는 조용히 넘어간다(실제 Storage와 같다).
+        remove: async (paths: string[]) => {
+          db.calls.push(`storage.${bucket}.remove`)
+          if (db.failRemove.has(bucket)) return { data: null, error: { message: 'remove failed' } }
+          for (const path of paths) db.storage[bucket].delete(path)
+          return { data: paths.map((name) => ({ name })), error: null }
+        },
       }),
     }
     return { from, storage } as unknown as DbClient
@@ -108,6 +132,10 @@ export class MemoryDb {
       const row: Row = { ...(DEFAULTS[q.table]?.() ?? {}), id: randomUUID(), created_at: this.stamp(), updated_at: this.stamp(), ...q.payload }
       rows.push(row)
       out = [row]
+    } else if (q.op === 'delete') {
+      out = this.denyDelete.has(q.table) ? [] : rows.filter(matches)
+      this.tables[q.table] = rows.filter((r) => !out.includes(r))
+      if (!q.returning) return { data: null, error: null }
     } else if (q.op === 'update') {
       out = rows.filter(matches)
       for (const r of out) Object.assign(r, q.payload, { updated_at: this.stamp() })
@@ -128,7 +156,7 @@ export class MemoryDb {
 }
 
 class Query {
-  op: 'select' | 'insert' | 'update' | null = null
+  op: 'select' | 'insert' | 'update' | 'delete' | null = null
   payload: Row = {}
   filters: Filter[] = []
   returning = false
@@ -154,6 +182,10 @@ class Query {
   update(payload: Row) {
     this.op = 'update'
     this.payload = payload
+    return this
+  }
+  delete() {
+    this.op = 'delete'
     return this
   }
   eq(column: string, value: unknown) {

@@ -8,8 +8,8 @@
 // - 같은 source.meta.id의 집이 이미 있으면 새로 넣지 않고 알려 준다. --replace면 그 집의 source·model·제목·지역·상태를 고친다
 //   (견적 설정은 그대로 둔다).
 // - --confirmed면 상태를 "확인 완료"로, 아니면 "초안"으로 적는다.
-// - --estimate <파일>: 견적 설정 파일(lib/houses/estimate.ts의 Estimate 모양, 예: houses/bellara/estimate.json).
-//   새로 넣을 때는 그 파일을 견적 설정으로 쓰고, --replace와 함께 쓰면 기존 견적 설정(단가·제외 등)은 두고 items(옵션 항목)만 바꾼다.
+// - --estimate <파일>: 도장 설정 파일(lib/houses/estimate.ts의 Estimate 모양: exclude·items, 예: houses/bellara/estimate.json).
+//   새로 넣을 때는 그 파일의 exclude·items를 쓰고, --replace와 함께 쓰면 기존 설정(제외 등)은 두고 items(옵션 항목)만 바꾼다.
 // - --review <파일>, --sheets <파일>(개발용): 분석 결과 폴더의 확인할 항목(review.json, 배열 또는 {items})과
 //   도면 장 목록(sheets.json, 배열)을 함께 넣는다. 확인 표시(resolved)는 비운 채로 넣는다. --replace와 함께 쓰면
 //   그 칸만 바꾸고, 주지 않은 칸은 그대로 둔다. 앱이 읽을 때 lib/houses/review.ts·sheets.ts가 다시 걸러 낸다.
@@ -139,8 +139,8 @@ async function attachPreviews(supabase, houseId, files, sheets) {
 const CATS = ['walls', 'ceil', 'doors', 'clad', 'eaves']
 
 /**
- * 견적 설정 파일을 읽는다. 앱의 Zod 스키마(lib/houses/estimate.ts)와 같은 규칙으로 items를 확인한다
- * (저장된 값은 앱이 다시 검사하지만, 잘못된 파일을 DB에 넣지 않게 여기서도 막는다).
+ * 도장 설정 파일을 읽는다. 앱의 Zod 스키마(lib/houses/estimate.ts)와 같은 규칙으로 items를 확인한다
+ * (저장된 값은 앱이 다시 검사하지만, 잘못된 파일을 DB에 넣지 않게 여기서도 막는다). 앱이 쓰는 exclude·items만 돌려준다.
  */
 function readEstimate(file) {
   if (!existsSync(file)) stop(`견적 설정 파일이 없습니다: ${file}`)
@@ -169,7 +169,7 @@ function readEstimate(file) {
     if (ids.has(item.id)) stop(`${where}: id가 겹칩니다(${item.id}).`)
     ids.add(item.id)
   })
-  return { ...data, items }
+  return { exclude: Array.isArray(data.exclude) ? data.exclude : [], items }
 }
 
 /** python -m fpgen으로 표시 모델을 만든다. 생성기가 거부하면 그 이유를 보여 주고 멈춘다. */
@@ -268,7 +268,7 @@ async function main() {
         return
       }
       if (existing.data.length > 1) stop(`같은 meta.id의 집이 ${existing.data.length}채입니다(${ids}). 하나만 남기고 다시 하세요.`)
-      // --estimate: 기존 견적 설정은 두고 옵션 항목만 바꾼다.
+      // --estimate: 기존 도장 설정은 두고 옵션 항목만 바꾼다.
       const current = existing.data[0].estimate
       const patch = estimateFile
         ? { ...row, estimate: { ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}), items: estimateFile.items } }

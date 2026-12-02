@@ -26,7 +26,7 @@ import { StatusBadge } from './status-badge'
 import { ViewerHost, type ViewerHandle, type ViewerHostText } from './viewer-host'
 
 // 집 화면의 틀: 집 줄(목록으로, 제목, 상태, 탭, 저장) + 패널 자리 + 뷰어.
-// 패널 자리(위에서부터): reviewPanel(확인할 항목) → sharePanel(공유 링크) → editPanel(천장고 수정) →
+// 패널 자리(위에서부터): reviewPanel(확인할 항목) → notesPanel(내부 메모) → sharePanel(공유 링크) → editPanel(천장고 수정) →
 // sourcePanel(방·개구부 수정, 4단계 작업 E) → overlayPanel(도면 겹쳐 보기, 4단계 작업 E).
 // 각 자리에는 클라이언트 컴포넌트를 넣고, 편집 상태가 필요하면 useHouseEditor()로 읽고 바꾼다.
 // 확인 표시(review.resolved)도 편집 상태다: 바꾸면 저장 버튼이 켜지고, 저장할 때 resolved id 목록만 보낸다.
@@ -82,7 +82,7 @@ export type HouseEditorContextValue = {
   viewerBox: RefObject<HTMLDivElement | null>
   /** 항목 하나의 확인 표시를 바꾼다(없는 id는 무시). */
   setResolved(id: string, done: boolean): void
-  /** 견적 설정을 바꾼다. 뷰어에도 넣는다(뷰어 안에서 바뀐 것은 자동으로 들어온다). */
+  /** 도장 설정(제외·옵션 항목)을 바꾼다. 뷰어에도 넣는다(뷰어 안에서 바뀐 것은 자동으로 들어온다). */
   updateEstimate(estimate: Estimate): void
   /** 고친 집 원본과 previewModel로 만든 모델을 함께 바꾼다. 뷰어는 보기 상태를 이어 다시 올라간다. */
   updateSource(source: Json, model: RenderModel): void
@@ -97,7 +97,7 @@ export function useHouseEditor(): HouseEditorContextValue {
   return value
 }
 
-// 견적 설정 비교용 글자. 키 순서를 맞추고 비운 칸(null)은 없는 것과 같게 본다.
+// 도장 설정 비교용 글자. 키 순서를 맞추고 비운 칸(null)은 없는 것과 같게 본다.
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return v
@@ -127,6 +127,7 @@ export function HouseEditor({
   text,
   viewerText,
   reviewPanel,
+  notesPanel,
   editPanel,
   sharePanel,
   sourcePanel,
@@ -137,12 +138,14 @@ export function HouseEditor({
   lang: Lang
   text: HouseEditorText
   viewerText: ViewerHostText
-  /** 작업 6: 회사 기본 단가 채우기·천장고 수정 패널(제외·옵션·페인트 양·문짝 방식은 뷰어 안). */
+  /** 천장고 수정 패널(도장 제외·옵션 항목은 뷰어 안). */
   editPanel?: ReactNode
   /** 작업 7: 공유 링크 패널. */
   sharePanel?: ReactNode
   /** 4단계 작업 C: 확인할 항목 패널. */
   reviewPanel?: ReactNode
+  /** 5단계 작업 6: 내부 메모 패널(공유 화면에는 없다). */
+  notesPanel?: ReactNode
   /** 4단계 작업 E: 방·개구부·외벽 마감 수정 패널(지금은 비어 있다). */
   sourcePanel?: ReactNode
   /** 4단계 작업 E: 도면 겹쳐 보기 패널(지금은 비어 있다). */
@@ -383,9 +386,10 @@ export function HouseEditor({
         ) : null}
       </div>
 
-      {reviewPanel || sharePanel || editPanel || sourcePanel || overlayPanel ? (
+      {reviewPanel || notesPanel || sharePanel || editPanel || sourcePanel || overlayPanel ? (
         <div className="mx-auto grid w-full max-w-[1560px] gap-3 px-[clamp(16px,3.4vw,64px)] pt-3 max-[950px]:px-[18px] max-[430px]:px-[10px]">
           {reviewPanel}
+          {notesPanel}
           {sharePanel}
           {editPanel}
           {sourcePanel}

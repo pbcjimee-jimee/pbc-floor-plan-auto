@@ -28,6 +28,8 @@ function spyApi(base: AnalysisApi = createFakeApi({ dir: FIXTURES }), fake = fal
     getSession: vi.fn(base.getSession),
     listSessionFiles: vi.fn(base.listSessionFiles),
     downloadFile: vi.fn(base.downloadFile),
+    deleteSession: vi.fn(base.deleteSession),
+    deleteFile: vi.fn(base.deleteFile),
   }
 }
 
@@ -88,6 +90,10 @@ describe('start', () => {
     expect(spec.environmentId).toBe('fake_env')
     const mounts = spec.resources.map((r) => r.mountPath)
     expect(mounts).toContain(KIT.uploads.pdfMount)
+    // 세션에 붙는 것은 사본이다. 처음 올린 PDF의 ID를 세션에 적어 두어야 나중에 세션을 지울 때 원본도 지울 수 있다.
+    const pdfResource = spec.resources.find((r) => r.mountPath === KIT.uploads.pdfMount)
+    expect(spec.metadata).toEqual({ analysis_id: row.id, pdf_file_id: pdfResource?.fileId })
+    expect(api.deleteFile).not.toHaveBeenCalled()
     expect(mounts).toEqual(
       expect.arrayContaining(['/GUIDE.md', '/house-format.md', '/tools/fp_sheets.py', '/tools/fp_validate.py', '/generator/fpgen/core.py']),
     )
@@ -143,6 +149,16 @@ describe('start', () => {
     expect(api.createAgent).toHaveBeenCalledTimes(1)
     expect([a.status, b.status]).toContain('running')
     expect(current(row.id).status).toBe('running')
+  })
+
+  it('세션 만들기가 실패하면 방금 올린 도면 PDF를 Anthropic에서 지운다(주인 없는 사본이 남지 않게)', async () => {
+    api.createSession.mockRejectedValueOnce(new Error('400 bad environment'))
+    const row = addCreated('orphan.pdf')
+    const next = await start(ctx(), row)
+    expect(next.status).toBe('created')
+    const uploadedPdf = await api.uploadFile.mock.results.at(-1)?.value
+    expect(api.deleteFile).toHaveBeenCalledTimes(1)
+    expect(api.deleteFile).toHaveBeenCalledWith(uploadedPdf.id)
   })
 
   it('세션을 만들기 전에 실패하면 created로 돌아가고 error를 적는다(다시 시작할 수 있다)', async () => {
@@ -301,7 +317,7 @@ describe('collect', () => {
     expect(house.status).toBe('draft')
     expect(house.title).toBe('Sample Plan-only House')
     expect(house.locality).toBe('Test fixture')
-    expect(house.estimate).toMatchObject({ rates: { walls: 30 } })
+    expect(house.estimate).toEqual({ exclude: [], items: [] })
     expect(house.review.items.map((i) => i.id)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5', 'R6'])
     expect(house.review.resolved).toEqual({})
     expect(house.sheets).toEqual([

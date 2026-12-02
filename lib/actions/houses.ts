@@ -4,7 +4,6 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireUser } from '@/lib/auth/session'
 import { generateModel, renderModelSchema, type RenderModel } from '@/lib/generator/client'
-import { estimateFromCompany, settingsFromRow } from '@/lib/houses/company-settings'
 import { estimateSchema, parseEstimate, emptyEstimate, type Estimate } from '@/lib/houses/estimate'
 import { MAX_REVIEW_ITEMS, parseReview, type Review } from '@/lib/houses/review'
 import { parseSheets, type Sheet } from '@/lib/houses/sheets'
@@ -19,7 +18,7 @@ import { fail, ok, type Result } from './types'
 //
 // 본문 크기: Server Action 요청 본문의 기본 한도는 1 MB다(next.config의 serverActions.bodySizeLimit,
 // node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/serverActions.md).
-// 집 원본은 약 30 KB, 견적 설정은 수 KB라 기본 한도로 충분하므로 한도를 바꾸지 않는다.
+// 집 원본은 약 30 KB, 도장 설정은 수 KB라 기본 한도로 충분하므로 한도를 바꾸지 않는다.
 // 생성기 서비스의 한도(2 MB)보다 먼저 아래 MAX_SOURCE_BYTES로 막는다.
 
 const MAX_SOURCE_BYTES = 900 * 1024
@@ -136,7 +135,7 @@ export async function getHouse(id: string): Promise<Result<HouseDetail>> {
 
     const model = renderModelSchema.safeParse(data.model)
     const estimate = parseEstimate(data.estimate)
-    // 저장된 값이 형식에 맞지 않으면(손으로 고친 행 등) 열지 않는다. 견적 설정만 깨졌으면 기본값으로 연다.
+    // 저장된 값이 형식에 맞지 않으면(손으로 고친 행 등) 열지 않는다. 도장 설정만 깨졌으면 기본값으로 연다.
     if (!model.success) return fail('internal', t.internal)
     return ok({
       ...toSummary(data),
@@ -152,7 +151,7 @@ export async function getHouse(id: string): Promise<Result<HouseDetail>> {
   }
 }
 
-/** 집 원본으로 표시 모델을 만들어 초안으로 저장한다. 견적 설정은 회사 기본 단가·횟수·도포율로 시작한다. */
+/** 집 원본으로 표시 모델을 만들어 초안으로 저장한다. 도장 설정(제외·옵션 항목)은 빈 값으로 시작한다. */
 export async function createHouse(source: unknown): Promise<Result<HouseSummary>> {
   await requireUser()
   const t = await messages()
@@ -164,9 +163,6 @@ export async function createHouse(source: unknown): Promise<Result<HouseSummary>
 
   try {
     const supabase = await createClient()
-    // 회사 설정을 읽지 못해도 집은 만든다(빈 견적 설정으로 시작).
-    const settings = await supabase.from('company_settings').select('default_rates, paint').eq('id', true).maybeSingle()
-    const estimate = settings.error ? emptyEstimate() : estimateFromCompany(settingsFromRow(settings.data))
     // created_by·updated_by·created_at·updated_at은 트리거가 적는다.
     const { data, error } = await supabase
       .from('houses')
@@ -175,7 +171,7 @@ export async function createHouse(source: unknown): Promise<Result<HouseSummary>
         status: 'draft',
         source: asJson(parsed.data),
         model: asJson(model.data),
-        estimate: asJson(estimate),
+        estimate: asJson(emptyEstimate()),
       })
       .select(SUMMARY_COLUMNS)
       .single()
@@ -199,7 +195,9 @@ export async function previewModel(source: unknown): Promise<Result<RenderModel>
 /**
  * 집을 저장한다. 표시 모델은 받지 않고 source로 다시 만들어 source·model·estimate·status·title·locality를
  * 한 번의 update로 쓴다. 생성기가 실패하면 DB를 부르지 않는다. 0행(없는 집·권한 없음)이면 실패다.
- * resolved를 주면 저장된 review를 먼저 읽어 항목은 그대로 두고 resolved만 바꿔 같은 update에 넣는다(없는 id는 버린다).
+ * 저장된 estimate를 먼저 읽어, 이 앱이 읽지 않는 칸(Calculate 브랜치의 단가·횟수·도포율·문짝 방식)은 그대로 두고
+ * exclude·items만 바꾼다(저장 한 번으로 예전 단가가 지워지지 않게).
+ * resolved를 주면 저장된 review의 항목은 그대로 두고 resolved만 바꿔 같은 update에 넣는다(없는 id는 버린다).
  */
 export async function saveHouse(
   id: string,
@@ -221,11 +219,13 @@ export async function saveHouse(
 
   try {
     const supabase = await createClient()
+    const stored = await supabase.from('houses').select('estimate, review').eq('id', parsedId.data).maybeSingle()
+    if (stored.error) return fail('internal', t.internal)
+    if (!stored.data) return fail('not_found', t.notFound)
+    const kept = stored.data.estimate
+    const otherKeys = kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}
     let review: Review | null = null
     if (resolved) {
-      const stored = await supabase.from('houses').select('review').eq('id', parsedId.data).maybeSingle()
-      if (stored.error) return fail('internal', t.internal)
-      if (!stored.data) return fail('not_found', t.notFound)
       const { items } = parseReview(stored.data.review)
       // parseReview가 저장된 항목에 있는 id만 남긴다.
       review = parseReview({ items, resolved: Object.fromEntries(resolved.map((itemId) => [itemId, true])) })
@@ -237,7 +237,7 @@ export async function saveHouse(
         status,
         source: asJson(source),
         model: asJson(model.data),
-        estimate: asJson(estimate),
+        estimate: asJson({ ...otherKeys, ...estimate }),
         ...(review ? { review: asJson(review) } : {}),
       })
       .eq('id', parsedId.data)

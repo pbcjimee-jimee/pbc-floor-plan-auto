@@ -4,7 +4,7 @@ import { getLang } from "@/lib/i18n";
 
 export const metadata: Metadata = {
   title: { default: "Floor Plan Auto", template: "%s · Floor Plan Auto" },
-  description: "도면에서 집의 3D 모델과 페인트 견적 수량을 만드는 사내 도구",
+  description: "도면에서 집의 3D 모델과 도장 면적을 만드는 사내 도구",
   // 사내 도구라 검색엔진에 올리지 않는다.
   robots: { index: false, follow: false },
 };

@@ -1,6 +1,7 @@
 # CLAUDE.md — Floor Plan Auto
 
-도면 PDF에서 집의 3D 모델과 페인트 견적 수량을 만드는 사내 웹앱이다.
+도면 PDF에서 집의 3D 모델과 도장 면적(크기·높이·도장 면)을 만드는 사내 웹앱이다.
+견적·단가·금액 기능은 2026-12-02에 `main`에서 빼고 `Calculate` 브랜치(기준 커밋 `f56ce0c`)에 보관했다. `main`에 다시 넣지 않는다. DB의 견적 칸(`houses.estimate`의 단가, `company_settings`, `house_shares.show_prices`)은 그 브랜치가 쓰므로 지우지 않는다.
 설계: `docs/superpowers/specs/2026-11-27-floor-plan-auto-design.md`, 3단계 계획: `docs/superpowers/plans/2026-11-28-stage3-webapp-skeleton.md`.
 
 ## 기술 구성
@@ -42,7 +43,7 @@ npm run lint
 npm run test:run            # Vitest(RLS 통합 시험은 Supabase 주소·계정 값이 없으면 건너뛴다)
 npm run test:rls            # RLS 통합 시험만(.env.local의 Supabase 주소·공개 키와 DEV_STAFF_*·DEV_ADMIN_* 계정. service role 없이 돈다. 비활성 사용자 시험만 FPA_TEST_SERVICE_ROLE_KEY가 있을 때)
 npm run seed:dev            # 개발용 Supabase에 admin·staff 시험 계정. 원격이면 -- --allow-remote
-npm run register-house -- <house.json> [--confirmed] [--replace] [--estimate <estimate.json>]  # 집 등록(DEV_ADMIN_* 로그인, RLS). 같은 meta.id가 있으면 --replace로 고친다. --estimate와 --replace를 함께 쓰면 단가는 두고 옵션 항목(items)만 바꾼다
+npm run register-house -- <house.json> [--confirmed] [--replace] [--estimate <estimate.json>]  # 집 등록(DEV_ADMIN_* 로그인, RLS). 같은 meta.id가 있으면 --replace로 고친다. --estimate 파일은 도장 제외(exclude)·옵션 항목(items)만 쓴다. --replace와 함께 쓰면 옵션 항목만 바꾼다
 npm run analysis:collect -- <세션 ID> [--name <파일 이름>]  # 이미 끝난 실제 분석 세션에서 결과만 받아 집을 만든다(개발용, 실제 API를 부른다)
 npm run test:py             # 파이썬 시험 전부(generator·agent-kit·eval·runner·api)
 npm run build               # prebuild가 build:viewer를 먼저 돌린다

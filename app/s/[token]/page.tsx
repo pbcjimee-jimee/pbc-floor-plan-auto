@@ -10,7 +10,7 @@ import { getLang, getMessages, type Lang } from '@/lib/i18n'
 // 공유 보기(로그인 없음). proxy는 /s/*에서 Supabase를 부르지 않고 통과시킨다.
 // - 살아 있는 토큰이면 보기 전용 뷰어. 없는 토큰·꺼진 토큰·모양이 틀린 토큰은 모두 같은 not-found(404).
 // - DB를 읽지 못하면 404가 아니라 "잠시 뒤 다시" 안내(없는 링크와 장애를 섞지 않는다).
-// - 금액을 숨긴 링크면 props에도 단가(rates)가 없다(lib/houses/shared.ts가 지운다, Review Focus 5).
+// - 금액은 내보내지 않는다(lib/houses/shared.ts가 도장 제외·옵션 항목만 남긴다).
 // 응답 헤더(Referrer-Policy·Cache-Control·X-Robots-Tag)는 next.config.ts의 /s/:path* 규칙이 붙인다.
 
 type Props = {
@@ -80,12 +80,11 @@ export default async function SharedPage({ params, searchParams }: Props) {
   }
   if (!loaded.house) notFound()
 
-  const { model, estimate, showPrices, status } = loaded.house
+  const { model, estimate, status } = loaded.house
   return (
     <SharedView
       model={model}
       estimate={estimate}
-      showPrices={showPrices}
       status={status}
       view={view}
       lang={lang}

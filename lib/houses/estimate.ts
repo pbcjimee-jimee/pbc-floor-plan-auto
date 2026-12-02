@@ -1,21 +1,15 @@
 import { z } from 'zod'
 
-// 견적 설정(houses.estimate). 형식은 계획 문서 "견적 설정"의 약속을 따른다.
-// rates·exclude·items·coats·doorMode·spread를 뷰어(viewer/)와 장부 합계(lib/houses/ledger.ts)가 같은 규칙으로 쓴다.
+// 집마다 저장하는 도장 설정(houses.estimate): 도장 제외(exclude)와 옵션 항목(items).
+// 뷰어(viewer/)와 장부 합계(lib/houses/ledger.ts)가 같은 규칙으로 쓴다.
+// 단가·횟수·도포율·문짝 산정 방식(rates·coats·spread·doorMode)은 Calculate 브랜치에 있다. 이 앱은 그 칸을 읽지 않고,
+// 예전 집에 남아 있어도 오류 없이 버린다(Zod가 모르는 키를 뺀다). DB 칸 이름은 그대로 estimate다.
 // 서버와 클라이언트 모두에서 쓸 수 있게 server-only를 붙이지 않는다.
 
 export const CATS = ['walls', 'ceil', 'doors', 'clad', 'eaves'] as const
 export type Cat = (typeof CATS)[number]
 
-/** 분류마다 도장 횟수를 적지 않았을 때의 값. */
-export const DEFAULT_COATS = 2
-/** 도포율(m²/L, 1회 기준) 기본값. bellara-3d(app.js의 coverage)와 같다. */
-export const DEFAULT_SPREAD = 14
-
 const cat = z.enum(CATS)
-// AUD/m²(doorMode가 'count'면 doors는 AUD/개). 비운 칸은 null. 뷰어 입력칸의 최댓값과 같게 막는다.
-const rate = z.number().nonnegative().max(1_000_000).nullable()
-const coats = z.number().int().positive().max(10)
 // "층|대상ID|분류" 또는 "*|*|분류"
 const excludeKey = z
   .string()
@@ -37,11 +31,7 @@ const item = z
   .refine((value) => value.name.ko !== '' || value.name.en !== '', { message: '옵션 항목 이름이 비었습니다', path: ['name'] })
 
 export const estimateSchema = z.object({
-  rates: z.partialRecord(cat, rate).default(() => ({})),
-  doorMode: z.enum(['area', 'count']).default('area'),
   exclude: z.array(excludeKey).max(5000).default(() => []),
-  coats: z.partialRecord(cat, coats).default(() => ({})),
-  spread: z.number().positive().max(100).default(DEFAULT_SPREAD),
   items: z
     .array(item)
     .max(500)
@@ -53,13 +43,8 @@ export const estimateSchema = z.object({
 export type Estimate = z.infer<typeof estimateSchema>
 export type EstimateItem = Estimate['items'][number]
 
-/** 분류의 도장 횟수(적지 않았으면 기본 2회). */
-export function coatsOf(estimate: Pick<Estimate, 'coats'>, c: Cat): number {
-  return estimate.coats[c] ?? DEFAULT_COATS
-}
-
 export function emptyEstimate(): Estimate {
-  return { rates: {}, doorMode: 'area', exclude: [], coats: {}, spread: DEFAULT_SPREAD, items: [] }
+  return { exclude: [], items: [] }
 }
 
 /** 저장된 값(또는 입력)을 읽는다. 빠진 칸은 기본값으로 채우고(DB의 {}도), 잘못된 값이면 실패한다. */
