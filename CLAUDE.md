@@ -52,7 +52,8 @@ npm run verify              # typecheck → lint → test:run → test:py → bu
 ## 배포
 
 - 실제 주소: https://pbc-floor-plan-auto.vercel.app (Vercel 팀 `PBC`(`jimee-s-projects`), 프로젝트 `pbc-floor-plan-auto`, 함수 지역 `syd1`). 2026-12-02 첫 배포.
-- 배포 명령: `vercel deploy --prod --yes < /dev/null`(작업 폴더를 그대로 올린다. `< /dev/null`이 없으면 CLI가 입력을 기다리며 멈출 수 있다). GitHub 저장소와는 아직 연결하지 않았다(push해도 자동 배포되지 않는다).
+- GitHub 저장소 `pbcjimee-jimee/pbc-floor-plan-auto`와 연결돼 있다(2026-12-02, 운영 브랜치 `main`). `main`에 push하면 운영 주소로, 다른 브랜치에 push하면 Preview로 배포된다. 그래서 `main`에 push하는 것은 곧 운영 배포다.
+- 손으로 올릴 때: `vercel deploy --prod --yes < /dev/null`(커밋하지 않은 작업 폴더를 그대로 올린다. `< /dev/null`이 없으면 CLI가 입력을 기다리며 멈출 수 있다).
 - 한 프로젝트에 Next.js와 파이썬 함수가 함께 올라간다. `api/generate.py`가 `/api/generate`로 열리고(`vercel.json`의 `functions`, 파이썬 버전은 `.python-version`), `proxy.ts`의 matcher는 `api/`를 건드리지 않는다. Next 쪽에 `app/api` 라우트를 만들지 않는다.
 - Vercel 환경변수(Production·Preview): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `GENERATOR_SECRET`. `GENERATOR_URL`은 넣지 않는다(없으면 `VERCEL_PROJECT_PRODUCTION_URL`의 `/api/generate`를 부른다). `ANTHROPIC_API_KEY`는 사용자가 직접 넣는다(Production만). 없으면 새 도면 분석만 꺼져 있다.
 - `.vercelignore`는 맨 위 폴더를 `/이름/`으로 적는다. `/` 없이 `houses/`라고 쓰면 `lib/houses`·`app/houses`까지 빠져 빌드가 깨진다.
