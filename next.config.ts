@@ -31,6 +31,11 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
   },
+  // 분석을 시작할 때 서버가 읽어 세션에 올리는 파일(lib/analysis/config.ts·kit.ts, 목록은 agent-kit/agent.json의 uploads).
+  // 경로를 실행 중에 만들어 읽으므로 추적이 놓친다. 배포 묶음에 직접 넣는다.
+  outputFileTracingIncludes: {
+    '/*': ['agent-kit/*', 'agent-kit/tools/*.py', 'docs/house-format.md', 'generator/fpgen/*.py'],
+  },
   async headers() {
     return [
       {

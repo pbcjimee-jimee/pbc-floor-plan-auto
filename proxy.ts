@@ -76,6 +76,8 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // 정적 파일과 이미지 최적화, 뷰어 빌드 산출물은 proxy를 거치지 않는다.
-    '/((?!_next/static|_next/image|viewer/|favicon\\.ico|robots\\.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+    // api/는 파이썬 생성기 함수(api/generate.py)다. 서버끼리 부르는 요청이라 쿠키가 없고 비밀값 헤더로 막는다.
+    // 여기를 거치면 /login으로 돌려보내 생성이 깨진다. Next 쪽에는 app/api 라우트를 만들지 않는다.
+    '/((?!api/|_next/static|_next/image|viewer/|favicon\\.ico|robots\\.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 }

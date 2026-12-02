@@ -3,5 +3,11 @@
   "framework": "nextjs",
   "installCommand": "npm ci && npm --prefix viewer ci",
   "buildCommand": "npm run build",
-  "regions": ["syd1"]
+  "regions": ["syd1"],
+  "functions": {
+    "api/generate.py": {
+      "maxDuration": 30,
+      "excludeFiles": "{node_modules,.next,app,components,lib,public,viewer,tests,scripts,supabase,agent-kit,docs}/**"
+    }
+  }
 }

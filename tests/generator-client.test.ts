@@ -55,6 +55,17 @@ describe('generateModel', () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal)
   })
 
+  it('GENERATOR_URL이 없으면 Vercel 운영 도메인의 /api/generate를 부른다', async () => {
+    vi.stubEnv('GENERATOR_URL', '')
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'fpa.example.vercel.app')
+    fetchMock.mockResolvedValue(json(200, { ok: true, model }))
+
+    const result = await generateModel({})
+
+    expect(result.ok).toBe(true)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://fpa.example.vercel.app/api/generate')
+  })
+
   it('422면 code house와 서비스가 준 메시지', async () => {
     const message = '방 bed1: 천장 높이(ceiling.rl 5.9)가 바닥(rl 6)보다 높아야 합니다'
     fetchMock.mockResolvedValue(json(422, { ok: false, error: { type: 'house', message } }))

@@ -145,6 +145,13 @@ describe('proxy 길 나누기', () => {
     expect(config.matcher).toEqual([expect.stringContaining('_next/static')])
     expect(config.matcher[0]).toContain('viewer/')
   })
+
+  it('matcher는 파이썬 생성기 함수(/api/generate)를 거치지 않게 한다(쿠키 없는 서버 요청이 /login으로 가지 않게)', () => {
+    const pattern = new RegExp(`^${config.matcher[0]}$`)
+    expect(pattern.test('/api/generate')).toBe(false)
+    expect(pattern.test('/houses')).toBe(true)
+    expect(pattern.test('/apiary')).toBe(true)
+  })
 })
 
 describe('proxy 세션 갱신', () => {

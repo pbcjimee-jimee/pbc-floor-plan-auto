@@ -1,5 +1,12 @@
 # 3단계 메모: 생성기 서비스의 Vercel 배포 조건
 
+> **2026-12-02 실제 배포로 확인한 결과(아래 [추정]·[확인하지 못함]을 대신한다).** 대안 A가 그대로 된다.
+> - Next.js 프로젝트 맨 위의 `api/generate.py`는 설정 없이 파이썬 함수로 함께 배포되고 `/api/generate`로 응답한다(`syd1`, 파이썬 3.14, `.python-version`으로 고정).
+> - `vercel.json`의 `functions["api/generate.py"]`(`maxDuration`, `excludeFiles`)가 프레임워크가 Next.js여도 받아들여진다. `generator/fpgen`은 `includeFiles` 없이도 함수에 들어간다(파이썬 함수는 프로젝트 파일을 모두 넣는다).
+> - Bellara 집으로 부른 결과가 로컬 생성기와 같다(174행, 분류별 합계 일치, 응답 410 KB, 0.7초).
+> - 문서에 없던 함정 둘: (1) Next의 `proxy.ts`가 `/api/generate`도 가로채 `/login`으로 보낸다 → matcher에서 `api/`를 뺐다. (2) `.vercelignore`의 `houses/`가 `lib/houses`·`app/houses`까지 뺀다 → `/houses/`처럼 맨 위만 가리키게 적는다.
+> - 서버끼리 부르는 주소는 운영 도메인이다(배포마다 붙는 주소와 Preview 주소는 Vercel 로그인으로 막힌다). `lib/generator/client.ts`가 `VERCEL_PROJECT_PRODUCTION_URL`로 만든다.
+
 확인한 날: 2026-11-28. 이번 단계는 배포하지 않는다(`vercel link`·배포 안 함). 설계가 막다른 길이 아닌지만 문서로 확인했다.
 표시: **[문서]** 공식 문서에 적혀 있음, **[추정]** 문서에서 직접 확인하지 못한 판단, **[확인하지 못함]** 문서를 찾지 못함.
 

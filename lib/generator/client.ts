@@ -52,9 +52,19 @@ function isTimeout(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }
 
+/**
+ * 생성기 주소. GENERATOR_URL이 없으면 Vercel이 주는 운영 도메인의 /api/generate(같은 프로젝트의 파이썬 함수)를 쓴다.
+ * Preview 배포도 운영 도메인의 생성기를 부른다(미리보기 주소는 Vercel 로그인으로 막혀 서버끼리 부를 수 없다).
+ */
+function generatorUrl(): string | undefined {
+  if (process.env.GENERATOR_URL) return process.env.GENERATOR_URL
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  return host ? `https://${host}/api/generate` : undefined
+}
+
 /** 집 원본으로 표시 모델을 만든다. 수량 계산은 생성기 한 곳에서만 한다. */
 export async function generateModel(source: unknown): Promise<Result<RenderModel>> {
-  const url = process.env.GENERATOR_URL
+  const url = generatorUrl()
   const secret = process.env.GENERATOR_SECRET
   if (!url || !secret) return fail('generator', MESSAGES.notConfigured)
 

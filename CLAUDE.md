@@ -49,6 +49,16 @@ npm run build               # prebuild가 build:viewer를 먼저 돌린다
 npm run verify              # typecheck → lint → test:run → test:py → build(build:viewer 포함)
 ```
 
+## 배포
+
+- 실제 주소: https://pbc-floor-plan-auto.vercel.app (Vercel 팀 `PBC`(`jimee-s-projects`), 프로젝트 `pbc-floor-plan-auto`, 함수 지역 `syd1`). 2026-12-02 첫 배포.
+- 배포 명령: `vercel deploy --prod --yes < /dev/null`(작업 폴더를 그대로 올린다. `< /dev/null`이 없으면 CLI가 입력을 기다리며 멈출 수 있다). GitHub 저장소와는 아직 연결하지 않았다(push해도 자동 배포되지 않는다).
+- 한 프로젝트에 Next.js와 파이썬 함수가 함께 올라간다. `api/generate.py`가 `/api/generate`로 열리고(`vercel.json`의 `functions`, 파이썬 버전은 `.python-version`), `proxy.ts`의 matcher는 `api/`를 건드리지 않는다. Next 쪽에 `app/api` 라우트를 만들지 않는다.
+- Vercel 환경변수(Production·Preview): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `GENERATOR_SECRET`. `GENERATOR_URL`은 넣지 않는다(없으면 `VERCEL_PROJECT_PRODUCTION_URL`의 `/api/generate`를 부른다). `ANTHROPIC_API_KEY`는 사용자가 직접 넣는다(Production만). 없으면 새 도면 분석만 꺼져 있다.
+- `.vercelignore`는 맨 위 폴더를 `/이름/`으로 적는다. `/` 없이 `houses/`라고 쓰면 `lib/houses`·`app/houses`까지 빠져 빌드가 깨진다.
+- 분석 때 서버가 읽는 파일(`agent-kit/`, `docs/house-format.md`, `generator/fpgen/*.py`)은 `next.config.ts`의 `outputFileTracingIncludes`로 묶음에 넣는다. `agent-kit/agent.json`의 `uploads`를 바꾸면 여기도 맞춘다.
+- `vercel link`는 `.gitignore` 끝에 `.vercel`·`.env*`를 덧붙이고(`!.env.example`이 무력해진다. 지운다) `.env.local`에 `VERCEL_OIDC_TOKEN`을 적는다.
+
 ## 규칙
 
 - `any` 금지, Server Components 기본, 파일 이름 kebab-case, Server Action은 Zod 검증과 `{ok:true,data} | {ok:false,error}` 결과. 문서·주석은 한국어, 파일은 UTF-8.
@@ -59,4 +69,5 @@ npm run verify              # typecheck → lint → test:run → test:py → bu
 ## 사용자 승인이 필요한 일
 
 프로덕션 DB 적용, Vercel 환경변수·도메인 변경, 데이터 영구 삭제, push·배포, 새 의존성 추가.
-개발용 Supabase 프로젝트 `Floor Plan Auto (dev)`(ref `yacuptcsmbkwaintubyo`)만 쓴다. 다른 Supabase 프로젝트(다른 앱의 운영 DB 포함)는 건드리지 않는다. 운영용 Supabase·Vercel 프로젝트는 5단계에서 만든다.
+Supabase 프로젝트는 `Floor Plan Auto (dev)`(ref `yacuptcsmbkwaintubyo`)만 쓴다. 다른 Supabase 프로젝트(다른 앱의 운영 DB 포함)는 건드리지 않는다.
+이름은 dev지만 2026-12-02부터 **실제 사이트의 DB이기도 하다**(무료 플랜은 프로젝트가 2개까지라 운영용을 따로 만들지 못했고, 사용자가 이 DB를 그대로 쓰기로 정했다). 이 PC의 `.env.local`도 같은 DB를 가리키므로 `npm run dev`·`seed:dev`·`register-house`·`test:rls`가 쓰고 지우는 자료는 실제 사이트에 그대로 보인다. 스키마 변경(마이그레이션)은 운영 DB 적용이므로 승인을 받는다. 무료 플랜이라 1주일쯤 쓰지 않으면 일시정지될 수 있다(Supabase 대시보드에서 다시 켠다).
