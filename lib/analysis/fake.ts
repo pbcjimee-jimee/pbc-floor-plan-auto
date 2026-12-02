@@ -14,7 +14,9 @@ import type { AnalysisApi, AnalysisEvent, SessionFile } from './types'
 // 시나리오(FPA_ANALYSIS_FAKE_SCENARIO가 있으면 그것, 없으면 올린 PDF 이름에 든 낱말로 고른다):
 //   normal      도구 호출 → 1차 채점 needs_revision → 도구 호출 → 2차 채점 satisfied → 끝(end_turn) → 집 생성
 //   unsatisfied 채점이 끝내 통과하지 못함(needs_revision → max_iterations_reached) → 끝 → 집은 만든다(초안)
-//   budget      금액 상한에 걸려 멈춤(budget_reached) → stopped, 집 없음
+//   budget      금액 상한에 걸려 멈춤(budget_reached) → stopped, 집 없음.
+//               상한을 올려 이어 가면(서비스가 멈춤 이벤트 뒤로 커서를 옮긴다) 채점을 통과하고 끝난다 → 집 생성.
+//               "지금까지의 결과로 마무리"를 고르면 고정 자료의 house.json으로 집을 만든다.
 //   invalid     끝까지 가지만 house.json이 생성기가 거부하는 집(house-invalid.json) → failed
 //   fail        세션 오류(retries_exhausted) → failed
 
@@ -54,7 +56,15 @@ function stepsFor(scenario: FakeScenario, budgetCents: number): Step[] {
   ]
   switch (scenario) {
     case 'budget':
-      return [start, [tool('bash'), tool('bash')], [usage(budgetCents), idle('budget_reached')]]
+      return [
+        start,
+        [tool('bash'), tool('bash')],
+        [usage(budgetCents), idle('budget_reached')],
+        // 여기부터는 상한을 올려 이어 간 뒤에만 읽힌다.
+        [{ type: 'session.status_running' }, tool('write'), usage(budgetCents + 150)],
+        [...evaluation(0, 'satisfied', 'Fake: all criteria met.'), usage(budgetCents + 220)],
+        [idle('end_turn')],
+      ]
     case 'fail':
       return [start, [{ type: 'session.error', errorMessage: 'unknown_error: fake session error' }, idle('retries_exhausted')]]
     case 'unsatisfied':
@@ -196,6 +206,9 @@ export function createFakeApi(options: { dir?: string } = {}): AnalysisApi {
       // 가짜 세션은 Anthropic에 없다. 지울 것이 없다.
     },
     async deleteFile() {},
+    async updateBudget(sessionId) {
+      session(sessionId) // 가짜 세션은 상한을 따로 적어 두지 않는다. 이어지는 이벤트는 시나리오에 정해져 있다.
+    },
     async downloadFile(fileId) {
       const name = fileId.startsWith(OUT_PREFIX) ? fileId.slice(OUT_PREFIX.length) : ''
       if (!SAFE_NAME.test(name)) throw new Error('내려받을 수 없는 파일입니다')

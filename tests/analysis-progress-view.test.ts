@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   announcementKey,
+  budgetFloorUsd,
   canCancel,
+  checkNewBudget,
   costRatio,
   elapsedMs,
   endKind,
   evaluationKey,
   evaluationRound,
   formatDuration,
+  isBudgetPause,
   isTerminal,
   isUnsatisfiedDraft,
   lastEvaluationPassed,
@@ -17,6 +20,7 @@ import {
   stepIndex,
   stepStates,
   stopReasonKey,
+  suggestBudgetUsd,
 } from '@/lib/analysis/progress-view'
 import type { AnalysisStatus } from '@/lib/supabase/database.types'
 
@@ -32,6 +36,15 @@ describe('상태별 단계', () => {
   it('failed·stopped는 세션이 시작됐으면 분석 중, 아니면 올림에서 멈춘 것으로 본다', () => {
     expect(stepIndex({ status: 'failed', startedAt: '2026-11-30T00:00:00Z' })).toBe(2)
     expect(stepIndex({ status: 'stopped', startedAt: null })).toBe(0)
+  })
+
+  // 5단계 작업 7: 결과를 받다가 실패한 분석(집 원본이 없거나 생성기가 거부)은 '결과 받는 중'에서 멈춘 것으로 보인다.
+  it('결과 수령에서 실패한 분석(stopReason collect)은 결과 받는 중에서 멈춘 것으로 본다', () => {
+    const view = { status: 'failed' as const, startedAt: '2026-11-30T00:00:00Z', stopReason: 'collect' }
+    expect(stepIndex(view)).toBe(3)
+    expect(stepStates(view)).toEqual(['done', 'done', 'done', 'halted', 'upcoming'])
+    expect(stepIndex({ ...view, stopReason: null })).toBe(2)
+    expect(stepIndex({ ...view, status: 'stopped' })).toBe(2)
   })
 
   it('단계마다 끝남·지금·남음·멈춤', () => {
@@ -134,5 +147,41 @@ describe('지난 시간', () => {
     expect(formatDuration(0)).toBe('0:00')
     expect(formatDuration(65_400)).toBe('1:05')
     expect(formatDuration(3_723_000)).toBe('1:02:03')
+  })
+})
+
+// 금액 상한에 닿은 뒤의 선택 창(5단계 작업 7).
+describe('금액 상한에 닿아 멈춘 분석', () => {
+  it('멈춤이면서 이유가 금액 상한일 때만 선택 창을 연다', () => {
+    expect(isBudgetPause({ status: 'stopped', stopReason: 'budget_reached' })).toBe(true)
+    expect(isBudgetPause({ status: 'stopped', stopReason: 'canceled' })).toBe(false)
+    expect(isBudgetPause({ status: 'stopped', stopReason: null })).toBe(false)
+    // 지금까지의 결과로 마무리한 분석(done)은 이유가 남아 있어도 멈춘 것이 아니다.
+    expect(isBudgetPause({ status: 'done', stopReason: 'budget_reached' })).toBe(false)
+  })
+
+  it('새 상한은 지금까지 쓴 금액과 지금 상한 중 큰 값을 넘어야 한다', () => {
+    expect(budgetFloorUsd({ costUsd: 12, budgetUsd: 12 })).toBe(12)
+    expect(budgetFloorUsd({ costUsd: 12.4, budgetUsd: 12 })).toBe(12.4)
+    expect(budgetFloorUsd({ costUsd: 3, budgetUsd: 12 })).toBe(12)
+  })
+
+  it('권하는 새 상한은 $5쯤 위의 정수이고 한도($100)를 넘지 않는다. 더 올릴 수 없으면 null', () => {
+    expect(suggestBudgetUsd({ costUsd: 12, budgetUsd: 12 })).toBe(17)
+    expect(suggestBudgetUsd({ costUsd: 12.4, budgetUsd: 12 })).toBe(17)
+    expect(suggestBudgetUsd({ costUsd: 97, budgetUsd: 97 })).toBe(100)
+    expect(suggestBudgetUsd({ costUsd: 99.5, budgetUsd: 99 })).toBe(100)
+    expect(suggestBudgetUsd({ costUsd: 100, budgetUsd: 100 })).toBeNull()
+  })
+
+  it('적은 새 상한을 읽는다: 숫자가 아님, 너무 낮음, 한도 초과', () => {
+    const view = { costUsd: 12.4, budgetUsd: 12 }
+    expect(checkNewBudget('17', view)).toEqual({ ok: true, value: 17 })
+    expect(checkNewBudget(' $12.41 ', view)).toEqual({ ok: true, value: 12.41 })
+    expect(checkNewBudget('100', view)).toEqual({ ok: true, value: 100 })
+    expect(checkNewBudget('12.4', view)).toEqual({ ok: false, problem: 'low' })
+    expect(checkNewBudget('5', view)).toEqual({ ok: false, problem: 'low' })
+    expect(checkNewBudget('100.01', view)).toEqual({ ok: false, problem: 'high' })
+    for (const text of ['', 'abc', '1e2', '-20', '12.345', '17 usd']) expect(checkNewBudget(text, view)).toEqual({ ok: false, problem: 'invalid' })
   })
 })

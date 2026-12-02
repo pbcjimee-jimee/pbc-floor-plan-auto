@@ -30,6 +30,8 @@ const load = cache(async (token: string): Promise<Loaded> => {
 })
 
 const ROBOTS: Metadata['robots'] = { index: false, follow: false, nocache: true }
+/** 공유 화면에 보이는 이름. viewer/template.html의 머리글·바닥글과 같다. */
+const SHARED_APP_NAME = 'PBC - Floor Plan Auto'
 
 /** 주소의 lang이 있으면 그것, 없으면 언어 쿠키(기본 ko). */
 async function viewLang(query: Record<string, string | string[] | undefined>): Promise<Lang> {
@@ -42,7 +44,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const lang = await viewLang(query)
   const loaded = await load(token)
   const title = loaded.kind === 'ok' && loaded.house ? loaded.house.title : getMessages(lang).shared.fallbackTitle
-  return { title, robots: ROBOTS, referrer: 'no-referrer' }
+  // 공유 화면의 이름은 뷰어 머리글과 같은 "PBC - Floor Plan Auto"다(앱 안 화면의 제목 틀을 쓰지 않는다).
+  return { title: { absolute: `${title} · ${SHARED_APP_NAME}` }, robots: ROBOTS, referrer: 'no-referrer' }
 }
 
 function viewerText(lang: Lang): SharedViewText {

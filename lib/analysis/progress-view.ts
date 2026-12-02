@@ -2,6 +2,7 @@
 // 서버·브라우저 모두에서 쓴다(server-only 아님). 문구는 여기서 고르지 않고 열쇠만 돌려준다(문구는 lib/i18n.ts).
 
 import type { AnalysisStatus } from '@/lib/supabase/database.types'
+import { MAX_BUDGET_USD } from './limits'
 
 /** 단계 표시: 올림 → 분석 준비 → 분석 중 → 결과 받는 중 → 완료 */
 export const PROGRESS_STEPS = ['upload', 'starting', 'running', 'collecting', 'done'] as const
@@ -24,8 +25,9 @@ export function canCancel(status: AnalysisStatus): boolean {
 /**
  * 단계 표시에서 지금(또는 끝난) 자리. failed·stopped는 어디까지 갔는지만 안다:
  * 세션이 시작됐으면(startedAt) 분석 중, 아니면 올림 단계에서 멈춘 것으로 본다.
+ * 결과를 받다가 실패한 분석(stopReason이 collect: 집 원본이 없거나 생성기가 거부)은 결과 받는 중에서 멈춘 것이다.
  */
-export function stepIndex(view: { status: AnalysisStatus; startedAt: string | null }): number {
+export function stepIndex(view: { status: AnalysisStatus; startedAt: string | null; stopReason?: string | null }): number {
   switch (view.status) {
     case 'created':
       return 0
@@ -38,6 +40,7 @@ export function stepIndex(view: { status: AnalysisStatus; startedAt: string | nu
     case 'done':
       return 4
     default:
+      if (view.status === 'failed' && view.stopReason === 'collect') return 3
       return view.startedAt ? 2 : 0
   }
 }
@@ -45,7 +48,7 @@ export function stepIndex(view: { status: AnalysisStatus; startedAt: string | nu
 export type StepState = 'done' | 'current' | 'upcoming' | 'halted'
 
 /** 단계마다 완료·지금·남음·멈춤. done이면 모두 완료다. */
-export function stepStates(view: { status: AnalysisStatus; startedAt: string | null }): StepState[] {
+export function stepStates(view: { status: AnalysisStatus; startedAt: string | null; stopReason?: string | null }): StepState[] {
   const at = stepIndex(view)
   const halted = view.status === 'failed' || view.status === 'stopped'
   return PROGRESS_STEPS.map((_, i) => {
@@ -143,4 +146,36 @@ export function statusLabel(
   t: { status: Record<AnalysisStatus, string>; stoppedStatus: Record<StopReasonKey, string> },
 ): string {
   return view.status === 'stopped' ? t.stoppedStatus[stopReasonKey(view.stopReason)] : t.status[view.status]
+}
+
+// ── 금액 상한에 닿아 멈춘 분석(5단계 작업 7): 상한을 올려 계속하거나 지금까지의 결과로 마무리한다 ──
+
+/** 금액 상한에 닿아 멈춘 분석인지. 이때 화면이 선택 창을 연다. */
+export function isBudgetPause(view: { status: AnalysisStatus; stopReason: string | null }): boolean {
+  return view.status === 'stopped' && view.stopReason === 'budget_reached'
+}
+
+/** 새 상한이 넘어야 하는 금액(USD): 지금까지 쓴 금액과 지금 상한 중 큰 값(서버 resume와 같은 규칙). */
+export function budgetFloorUsd(view: { costUsd: number; budgetUsd: number }): number {
+  return Math.max(view.costUsd, view.budgetUsd)
+}
+
+/** 입력칸에 미리 넣어 줄 새 상한: 넘어야 하는 금액보다 $5쯤 위의 정수, 한도 이하. 더 올릴 수 없으면 null. */
+export function suggestBudgetUsd(view: { costUsd: number; budgetUsd: number }): number | null {
+  const floor = budgetFloorUsd(view)
+  if (!(floor < MAX_BUDGET_USD)) return null
+  return Math.min(MAX_BUDGET_USD, Math.floor(floor) + 5)
+}
+
+export type NewBudgetCheck = { ok: true; value: number } | { ok: false; problem: 'invalid' | 'low' | 'high' }
+
+/** 적은 새 상한(USD)을 읽는다. 숫자(소수 둘째 자리까지)이고, 넘어야 하는 금액보다 크고, 한도 이하여야 한다. */
+export function checkNewBudget(text: string, view: { costUsd: number; budgetUsd: number }): NewBudgetCheck {
+  const trimmed = text.trim().replace(/^\$/, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return { ok: false, problem: 'invalid' }
+  const value = Number(trimmed)
+  if (!Number.isFinite(value)) return { ok: false, problem: 'invalid' }
+  if (value > MAX_BUDGET_USD) return { ok: false, problem: 'high' }
+  if (value <= budgetFloorUsd(view)) return { ok: false, problem: 'low' }
+  return { ok: true, value }
 }

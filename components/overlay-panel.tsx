@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { getSheetPreviewUrls } from '@/lib/actions/houses'
-import { planSheetForLevel, rectsOnPage, roomOutlines, type Rect } from '@/lib/houses/sheets'
+import { pickLabels, planSheetForLevel, rectsOnPage, roomOutlines, type Rect } from '@/lib/houses/sheets'
 import { editableLevels, editableRooms } from '@/lib/houses/source-edit'
 import type { Lang, Messages } from '@/lib/i18n'
 import { useHouseEditor } from './house-editor'
@@ -241,6 +241,14 @@ export function OverlayPanel({ text, lang }: { text: OverlayPanelText; lang: Lan
   // 쪽 단위 1의 화면 px. 방 이름과 선 굵기를 배율과 무관하게 맞춘다.
   const pxPerUnit = sheet && size.w ? (size.w / sheet.width) * zoom : 1
   const labelSize = LABEL_PX / pxPerUnit
+  // 방이 촘촘하면 이름이 겹친다. 큰 방부터 자리를 잡고 겹치는 이름은 숨긴다(확대하면 더 보인다). 고른 방·포커스가 있는 방은 언제나 보인다.
+  const shownLabels = pickLabels(
+    outlines.map((room) => {
+      const [x, z, X, Z] = room.largest
+      return { id: room.id, x: (x + X) / 2, y: (z + Z) / 2, text: pick(room.name, room.id), weight: area(room.largest) }
+    }),
+    { pxPerUnit: sheet && size.w ? pxPerUnit : 0, labelPx: LABEL_PX, keep: [selected, focused].filter((id): id is string => !!id) },
+  )
   const selectedRoom = selected ? outlines.find((room) => room.id === selected) : undefined
   const selectedInfo = selected ? rooms.find((room) => room.id === selected) : undefined
 
@@ -394,24 +402,26 @@ export function OverlayPanel({ text, lang }: { text: OverlayPanelText; lang: Lan
                             />
                           ))
                         : null}
-                      <text
-                        x={(x + X) / 2}
-                        y={(z + Z) / 2}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        aria-hidden="true"
-                        style={{
-                          fontSize: labelSize,
-                          fontWeight: on ? 700 : 600,
-                          fill: 'var(--deep)',
-                          stroke: 'var(--surface-white)',
-                          strokeWidth: labelSize * 0.28,
-                          paintOrder: 'stroke',
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        {name}
-                      </text>
+                      {shownLabels.has(room.id) ? (
+                        <text
+                          x={(x + X) / 2}
+                          y={(z + Z) / 2}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          aria-hidden="true"
+                          style={{
+                            fontSize: labelSize,
+                            fontWeight: on ? 700 : 600,
+                            fill: 'var(--deep)',
+                            stroke: 'var(--surface-white)',
+                            strokeWidth: labelSize * 0.28,
+                            paintOrder: 'stroke',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          {name}
+                        </text>
+                      ) : null}
                     </g>
                   )
                 })}

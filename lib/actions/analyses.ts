@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { AnalysisConfigError, getAnalysisApi } from '@/lib/analysis/client'
 import { MAX_BUDGET_USD, MAX_PDF_BYTES, MIN_BUDGET_USD, sanitizePdfName } from '@/lib/analysis/limits'
-import { cancel, collect, parseEvaluations, poll, start } from '@/lib/analysis/service'
+import { cancel, collect, finishStopped, parseEvaluations, pausedAtBudget, poll, resume, start } from '@/lib/analysis/service'
 import type { AnalysisApi, AnalysisRow } from '@/lib/analysis/types'
 import { requireUser } from '@/lib/auth/session'
 import { getLang, getMessages, type Lang } from '@/lib/i18n'
@@ -36,18 +36,27 @@ export type AnalysisView = {
   finishedAt: string | null
 }
 
-const MESSAGES: Record<Lang, { pdfMissing: string; pdfSize: string; notStartable: string; notFound: string }> = {
+const MESSAGES: Record<
+  Lang,
+  { pdfMissing: string; pdfSize: string; notStartable: string; notFound: string; notPaused: string; budgetTooLow: string; resumeFailed: string }
+> = {
   ko: {
     pdfMissing: '올린 PDF를 찾을 수 없습니다. 다시 올려 주세요.',
     pdfSize: '올린 PDF의 크기가 처음 알린 크기와 다릅니다. 다시 올려 주세요.',
     notStartable: '이 분석은 이미 시작했거나 끝났습니다.',
     notFound: '분석을 찾을 수 없습니다.',
+    notPaused: '이 분석은 금액 상한에서 멈춘 상태가 아닙니다. 화면을 새로 고쳐 주세요.',
+    budgetTooLow: '새 상한은 지금까지 쓴 금액과 지금 상한보다 커야 하고 $100 이하여야 합니다.',
+    resumeFailed: '상한을 올리지 못했습니다. 분석은 멈춘 그대로입니다. 잠시 뒤 다시 시도해 주세요.',
   },
   en: {
     pdfMissing: 'The uploaded PDF was not found. Please upload it again.',
     pdfSize: 'The uploaded PDF does not match the size given at the start. Please upload it again.',
     notStartable: 'This analysis has already started or finished.',
     notFound: 'The analysis was not found.',
+    notPaused: 'This analysis is not paused at its cost cap. Please refresh the page.',
+    budgetTooLow: 'The new cap must be above both the amount used so far and the current cap, and at most $100.',
+    resumeFailed: 'Could not raise the cap. The analysis is still paused. Please try again shortly.',
   },
 }
 
@@ -71,6 +80,7 @@ const createSchema = z.object({
 })
 
 const idSchema = z.uuid()
+const budgetSchema = z.number().finite().min(MIN_BUDGET_USD).max(MAX_BUDGET_USD)
 
 function toView(row: AnalysisRow): AnalysisView {
   return {
@@ -216,6 +226,63 @@ export async function cancelAnalysis(id: string): Promise<Result<AnalysisView>> 
       api = made.api
     }
     return ok(toView(await cancel({ supabase, api }, row)))
+  } catch {
+    return fail('internal', t.internal)
+  }
+}
+
+/**
+ * 금액 상한에 닿아 멈춘 분석의 상한을 올려 이어 간다(5단계 작업 7). 상한이 바뀌면 Anthropic이 멈춘 일을 자동으로 이어 가고,
+ * 화면은 다시 pollAnalysis를 부른다. 이어 가는 만큼 비용이 더 든다(시작과 같은 권한: 활성 사용자).
+ */
+export async function resumeAnalysis(id: string, budgetUsd: number): Promise<Result<AnalysisView>> {
+  await requireUser()
+  const { lang, t, m } = await texts()
+  const parsedId = idSchema.safeParse(id)
+  if (!parsedId.success) return fail('validation', t.invalidInput, ['id'])
+  const budget = budgetSchema.safeParse(budgetUsd)
+  if (!budget.success) return fail('validation', m.budgetTooLow, ['budgetUsd'])
+  try {
+    const supabase = await createClient()
+    const row = await readAnalysis(supabase, parsedId.data)
+    if (!row) return fail('not_found', m.notFound)
+    if (!pausedAtBudget(row)) return fail('validation', m.notPaused)
+    const api = apiOrError(lang)
+    if (!api.ok) return api.error
+    const result = await resume({ supabase, api: api.api }, row, Math.round(budget.data * 100))
+    if (!result.ok) {
+      if (result.reason === 'budget') return fail('validation', m.budgetTooLow, ['budgetUsd'])
+      if (result.reason === 'remote') return fail('internal', m.resumeFailed)
+      // 다른 요청이 먼저 바꿨다. 지금 상태를 돌려준다.
+      const now = await readAnalysis(supabase, parsedId.data)
+      return now ? ok(toView(now)) : fail('not_found', m.notFound)
+    }
+    revalidatePath('/analyses')
+    return ok(toView(result.row))
+  } catch {
+    return fail('internal', t.internal)
+  }
+}
+
+/**
+ * 금액 상한에 닿아 멈춘 분석을 지금까지의 결과로 마무리한다(5단계 작업 7). 쓸 수 있는 집 원본이 있으면 초안 집이 만들어지고,
+ * 없으면 멈춘 상태로 돌아가 view.error에 이유가 담긴다(상한을 올려 계속하기를 다시 고를 수 있다). 비용은 더 들지 않는다.
+ */
+export async function finishAnalysis(id: string): Promise<Result<AnalysisView>> {
+  await requireUser()
+  const { lang, t, m } = await texts()
+  const parsedId = idSchema.safeParse(id)
+  if (!parsedId.success) return fail('validation', t.invalidInput, ['id'])
+  try {
+    const supabase = await createClient()
+    const row = await readAnalysis(supabase, parsedId.data)
+    if (!row) return fail('not_found', m.notFound)
+    if (!pausedAtBudget(row)) return fail('validation', m.notPaused)
+    const api = apiOrError(lang)
+    if (!api.ok) return api.error
+    const next = await finishStopped({ supabase, api: api.api }, row)
+    if (next.house_id) revalidatePath('/houses')
+    return ok(toView(next))
   } catch {
     return fail('internal', t.internal)
   }

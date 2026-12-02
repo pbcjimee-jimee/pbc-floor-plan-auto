@@ -135,6 +135,6 @@ async function share(){
  if(location.protocol==='file:'&&!publicSite){toast(T('이 오프라인 뷰어는 index.html 파일을 보내 공유할 수 있습니다.','Share this offline viewer by sending its index.html file.'));return}
  const u=new URL(location.protocol==='file:'?publicSite:location.origin+location.pathname);
  const q=u.searchParams;for(const [k,v] of Object.entries(getView()))q.set(k,v);
- try{if(navigator.share&&navigator.maxTouchPoints){await navigator.share({title:meta.title+' · Surface Ledger',url:u.href});return}
+ try{if(navigator.share&&navigator.maxTouchPoints){await navigator.share({title:meta.title+' · PBC - Floor Plan Auto',url:u.href});return}
  await navigator.clipboard.writeText(u.href);toast(T('현재 뷰의 공유 링크를 복사했습니다.','Current view link copied.'))}catch(err){if(err.name!=='AbortError')window.prompt(T('공유 링크를 복사하세요.','Copy this view link.'),u.href)}
 }

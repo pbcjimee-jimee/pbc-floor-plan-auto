@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, ok } from '@/lib/actions/types'
 import { loadAgentKit } from '@/lib/analysis/config'
 import { createFakeApi } from '@/lib/analysis/fake'
-import { cancel, collect, poll, start, type ServiceContext } from '@/lib/analysis/service'
+import { cancel, collect, finishStopped, poll, resume, start, type ServiceContext } from '@/lib/analysis/service'
 import type { AnalysisApi, AnalysisRow, OutgoingEvent } from '@/lib/analysis/types'
 import { MemoryDb } from './fixtures/analysis/memory-db'
 
@@ -30,6 +30,7 @@ function spyApi(base: AnalysisApi = createFakeApi({ dir: FIXTURES }), fake = fal
     downloadFile: vi.fn(base.downloadFile),
     deleteSession: vi.fn(base.deleteSession),
     deleteFile: vi.fn(base.deleteFile),
+    updateBudget: vi.fn(base.updateBudget),
   }
 }
 
@@ -360,6 +361,8 @@ describe('collect', () => {
     ])
     const done = await collect(ctx(), row)
     expect(done.status).toBe('failed')
+    // 어디서 실패했는지 남긴다(진행 표시가 '결과 받는 중'에서 멈춘 것으로 보인다)
+    expect(done.stop_reason).toBe('collect')
     expect(done.error).toMatch(/house\.json/)
     expect(db.tables.houses).toHaveLength(0)
   })
@@ -369,6 +372,7 @@ describe('collect', () => {
     generate.mockResolvedValueOnce(fail('house', '방 living: level 7이 0~0 범위 밖입니다'))
     const done = await collect(ctx(), row)
     expect(done.status).toBe('failed')
+    expect(done.stop_reason).toBe('collect')
     expect(done.error).toContain('방 living: level 7이 0~0 범위 밖입니다')
     expect(db.tables.houses).toHaveLength(0)
     // 가짜 invalid 시나리오는 house-invalid.json을 house.json으로 낸다
@@ -448,5 +452,123 @@ describe('cancel', () => {
 
     const created = addCreated('c.pdf')
     expect(await cancel({ supabase: db.client(), api: null }, created)).toMatchObject({ status: 'stopped', stop_reason: 'canceled' })
+  })
+})
+
+// 금액 상한에 닿은 뒤의 두 길(5단계 작업 7): 상한을 올려 계속하기, 지금까지의 결과로 마무리하기.
+// 상한에 닿은 세션은 끝난 것이 아니라 멈춘 상태다. 상한을 바꾸면 Anthropic이 멈춘 일을 자동으로 이어 간다.
+describe('금액 상한에 닿은 뒤', () => {
+  async function stoppedAtBudget(): Promise<AnalysisRow> {
+    const res = await pollToEnd(await started('over-budget.pdf'))
+    expect(res.row).toMatchObject({ status: 'stopped', stop_reason: 'budget_reached', list_cost_cents: 2000 })
+    return res.row
+  }
+
+  describe('resume(상한을 올려 계속)', () => {
+    it('세션의 상한을 올리고 running으로 되돌린다. 멈춤을 알린 이벤트는 다시 읽지 않는다', async () => {
+      const row = await stoppedAtBudget()
+      now = new Date(now.getTime() + 3 * 3600_000) // 세 시간 뒤에 이어 간다
+      const result = await resume(ctx(), row, 3000)
+
+      expect(result.ok).toBe(true)
+      expect(api.updateBudget).toHaveBeenCalledWith(row.session_id, 3000)
+      const next = current(row.id)
+      expect(next).toMatchObject({ status: 'running', stop_reason: null, budget_cents: 3000, finished_at: null, error: null })
+      expect(next.event_cursor).not.toBe(row.event_cursor)
+
+      // 이어진 세션은 끝까지 가서 집을 만든다(멈춤 이벤트에서 다시 서지 않는다).
+      const res = await pollToEnd(next)
+      expect(res.ready).toBe(true)
+      const done = await collect(ctx(), res.row)
+      expect(done.status).toBe('done')
+      expect(done.house_id).not.toBeNull()
+      expect(done.list_cost_cents).toBeGreaterThan(2000)
+    })
+
+    it('멈춰 있던 시간은 시간 상한에 넣지 않는다(이어 가자마자 timeout으로 서지 않는다)', async () => {
+      const row = await stoppedAtBudget()
+      const ranMs = Date.parse(row.finished_at as string) - Date.parse(row.started_at as string)
+      now = new Date(now.getTime() + 10 * 3600_000)
+      await resume(ctx(), row, 3000)
+      const next = current(row.id)
+      expect(now.getTime() - Date.parse(next.started_at as string)).toBe(ranMs)
+      const res = await poll(ctx(), next)
+      expect(res.row.status).toBe('running')
+    })
+
+    it.each([
+      ['지금 쓴 금액 이하', 2000],
+      ['지금 상한 이하', 1500],
+      ['한도($100) 초과', 10001],
+      ['정수가 아님', 2500.5],
+    ])('새 상한이 %s이면 거절하고 Anthropic을 부르지 않는다', async (_name, cents) => {
+      const row = await stoppedAtBudget()
+      expect(await resume(ctx(), row, cents)).toEqual({ ok: false, reason: 'budget' })
+      expect(api.updateBudget).not.toHaveBeenCalled()
+      expect(current(row.id).status).toBe('stopped')
+    })
+
+    it('상한에 닿아 멈춘 분석이 아니면 아무것도 하지 않는다', async () => {
+      const running = await started()
+      expect(await resume(ctx(), running, 3000)).toEqual({ ok: false, reason: 'state' })
+      const canceled = await cancel(ctx(), await started('b.pdf'))
+      expect(await resume(ctx(), canceled, 3000)).toEqual({ ok: false, reason: 'state' })
+      expect(api.updateBudget).not.toHaveBeenCalled()
+    })
+
+    it('Anthropic이 상한 변경을 거절하면 멈춘 채로 둔다', async () => {
+      const row = await stoppedAtBudget()
+      api.updateBudget.mockRejectedValueOnce(new Error('400 budget.max_list_cost must be greater'))
+      expect(await resume(ctx(), row, 3000)).toEqual({ ok: false, reason: 'remote' })
+      expect(current(row.id)).toMatchObject({ status: 'stopped', stop_reason: 'budget_reached', budget_cents: 2000 })
+    })
+
+    it('두 번 동시에 눌러도 상한은 한 번만 올린다', async () => {
+      const row = await stoppedAtBudget()
+      const results = await Promise.all([resume(ctx(), row, 3000), resume(ctx(), row, 3000)])
+      expect(results.filter((r) => r.ok)).toHaveLength(1)
+      expect(api.updateBudget).toHaveBeenCalledTimes(1)
+      expect(current(row.id).status).toBe('running')
+    })
+  })
+
+  describe('finishStopped(지금까지의 결과로 마무리)', () => {
+    it('세션에 집 원본이 있으면 초안 집을 만들고 done이 된다. 상한에서 마무리했다는 표시는 남는다', async () => {
+      const row = await stoppedAtBudget()
+      const done = await finishStopped(ctx(), row)
+      expect(done).toMatchObject({ status: 'done', stop_reason: 'budget_reached', error: null })
+      expect(done.house_id).not.toBeNull()
+      expect(db.tables.houses).toHaveLength(1)
+      expect(api.updateBudget).not.toHaveBeenCalled()
+    })
+
+    it('집 원본이 아직 없으면 집을 만들지 않고 멈춘 상태로 돌아간다(계속하기를 고를 수 있게)', async () => {
+      const row = await stoppedAtBudget()
+      api.listSessionFiles.mockResolvedValue([{ id: 'fake_input_plans', filename: 'plans.pdf', sizeBytes: 1, downloadable: false }])
+      const back = await finishStopped(ctx(), row)
+      expect(back).toMatchObject({ status: 'stopped', stop_reason: 'budget_reached', house_id: null })
+      expect(back.error).toMatch(/house\.json/)
+      expect(db.tables.houses).toHaveLength(0)
+      // 다시 고를 수 있다: 상한을 올려 계속.
+      expect((await resume(ctx(), back, 3000)).ok).toBe(true)
+    })
+
+    it('생성기가 집 원본을 거부해도 멈춘 상태로 돌아간다', async () => {
+      const row = await stoppedAtBudget()
+      generate.mockResolvedValueOnce({ ok: false, error: { code: 'house', message: '방 bed1: 천장 높이가 잘못됐습니다' } })
+      const back = await finishStopped(ctx(), row)
+      expect(back).toMatchObject({ status: 'stopped', stop_reason: 'budget_reached' })
+      expect(back.error).toMatch(/천장 높이/)
+    })
+
+    it('상한에 닿아 멈춘 분석이 아니면 그대로 둔다. 두 번 눌러도 집은 한 채다', async () => {
+      const canceled = await cancel(ctx(), await started('b.pdf'))
+      expect((await finishStopped(ctx(), canceled)).status).toBe('stopped')
+      expect(db.tables.houses).toHaveLength(0)
+
+      const row = await stoppedAtBudget()
+      await Promise.all([finishStopped(ctx(), row), finishStopped(ctx(), row)])
+      expect(db.tables.houses).toHaveLength(1)
+    })
   })
 })

@@ -254,6 +254,7 @@ export type Database = {
           environment_id: string | null
           environment_hash: string | null
           kit: Json
+          default_budget_cents: number
           updated_by: string | null
           updated_at: string
         }
@@ -265,6 +266,7 @@ export type Database = {
           environment_id?: string | null
           environment_hash?: string | null
           kit?: Json
+          default_budget_cents?: number
           updated_by?: string | null
           updated_at?: string
         }
@@ -276,6 +278,7 @@ export type Database = {
           environment_id?: string | null
           environment_hash?: string | null
           kit?: Json
+          default_budget_cents?: number
           updated_by?: string | null
           updated_at?: string
         }

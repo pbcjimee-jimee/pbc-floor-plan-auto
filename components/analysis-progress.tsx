@@ -12,6 +12,7 @@ import {
   evaluationKey,
   evaluationRound,
   formatDuration,
+  isBudgetPause,
   isTerminal,
   isUnsatisfiedDraft,
   shouldPoll,
@@ -21,12 +22,17 @@ import {
   stopReasonKey,
 } from '@/lib/analysis/progress-view'
 import type { Messages } from '@/lib/i18n'
+import { BudgetDialog } from './budget-dialog'
 import { Icon } from './icons'
 import { AnalysisStatusBadge } from './status-badge'
 
 // 분석 진행 화면(작업 D). 서버가 읽은 처음 상태에서 시작해 pollAnalysis를 5초마다 부른다
 // (탭이 가려지면 30초마다, 다시 보이면 바로 한 번). 한 호출이 끝나기 전에는 다음 호출을 보내지 않는다.
 // 분석은 이 호출 안에서 한 걸음씩 기록되고 끝(결과 수령)도 이 호출 안에서 처리된다. 화면을 닫아도 세션은 계속 돈다.
+//
+// 금액 상한에 닿아 멈추면(5단계 작업 7) 선택 창(BudgetDialog)이 열린다: 상한을 올려 계속 진행하거나 현재까지 결과로 마무리한다.
+// 창은 멈춘 것을 알게 된 때(화면을 열었을 때 이미 멈춰 있었거나, 상태를 묻다가 멈춘 것을 봤을 때) 한 번 저절로 열리고,
+// 닫은 뒤에는 화면의 버튼으로 다시 연다.
 //
 // 행의 error·파일 이름·채점 결과는 고객 PDF나 에이전트에서 온 글자일 수 있다. React 글자로만 그린다.
 // 상태가 바뀔 때만 알림 영역(aria-live="polite")의 글자가 바뀐다. 지난 시간은 매초 바뀌지만 알림 영역 밖이다.
@@ -140,10 +146,22 @@ export function AnalysisProgress({
   const [pollFailed, setPollFailed] = useState(false)
   const [actionError, setActionError] = useState<{ title: string; message: string } | null>(null)
   const [pendingAction, setPendingAction] = useState<'cancel' | 'start' | null>(null)
+  // 금액 상한에서 멈춘 채로 화면을 열었으면 선택 창을 바로 연다.
+  const [budgetOpen, setBudgetOpen] = useState(() => isBudgetPause(initial))
+  const statusRef = useRef<HTMLElement>(null)
+  const reopenRef = useRef<HTMLButtonElement>(null)
+  const focusStatus = useRef(false)
+  useEffect(() => {
+    if (!focusStatus.current) return
+    focusStatus.current = false
+    statusRef.current?.focus()
+  })
 
   const polling = shouldPoll(view.status)
   usePolling(view.id, polling, (next) => {
     if (next) {
+      // 방금 금액 상한에 닿았다: 선택 창을 연다.
+      if (isBudgetPause(next) && !isBudgetPause(view)) setBudgetOpen(true)
       setView(next)
       setPollFailed(false)
     } else {
@@ -198,6 +216,21 @@ export function AnalysisProgress({
   }
 
   const evaluations = [...view.evaluations].sort((a, b) => a.iteration - b.iteration)
+  const budgetPause = isBudgetPause(view)
+
+  // 선택 창에서 고른 일이 끝났다(이어 감 또는 완료): 창을 없애고, 다음 그리기 뒤에 포커스를 상태 안내로 옮긴다
+  // (창이 떠 있는 동안에는 창 밖으로 포커스를 줄 수 없다).
+  function onBudgetResolved(next: AnalysisView) {
+    focusStatus.current = true
+    setView(next)
+    setBudgetOpen(false)
+  }
+
+  // 고르지 않고 닫았다: 창을 다시 여는 버튼으로 포커스를 돌려준다.
+  function onBudgetClose() {
+    setBudgetOpen(false)
+    reopenRef.current?.focus()
+  }
 
   return (
     <div className="grid gap-4">
@@ -304,7 +337,7 @@ export function AnalysisProgress({
       </section>
 
       {/* 상태별 안내와 동작 */}
-      <section className={`${panel} grid gap-3 px-[18px] py-4`} aria-label={t.statusLabel}>
+      <section ref={statusRef} tabIndex={-1} className={`${panel} grid gap-3 px-[18px] py-4`} aria-label={t.statusLabel}>
         {view.status === 'created' ? (
           <>
             {view.error ? (
@@ -353,7 +386,12 @@ export function AnalysisProgress({
               <Icon name="check" size={18} />
               {t.doneTitle}
             </p>
-            {isUnsatisfiedDraft(view) ? (
+            {view.stopReason === 'budget_reached' ? (
+              <p className={alertBox}>
+                <Icon name="alert" size={18} className="mt-px text-[var(--invalid)]" />
+                <span>{t.budget.budgetDraft}</span>
+              </p>
+            ) : isUnsatisfiedDraft(view) ? (
               <p className={alertBox}>
                 <Icon name="alert" size={18} className="mt-px text-[var(--invalid)]" />
                 <span>{t.unsatisfied}</span>
@@ -383,14 +421,29 @@ export function AnalysisProgress({
                 <p className="m-0 break-words">
                   {view.status === 'stopped' ? t.stopReason[stopReasonKey(view.stopReason)] : view.error || t.noReason}
                 </p>
-                <p className="m-0">{t.noHouse}</p>
+                <p className="m-0">{budgetPause ? t.budget.pausedHint : t.noHouse}</p>
               </div>
             </div>
+            {/* 현재까지 결과로 마무리를 골랐지만 집을 만들지 못한 이유(다시 열었을 때도 보이게) */}
+            {budgetPause && view.error ? (
+              <p className={noteBox}>
+                <Icon name="info" size={16} className="mt-px text-deep" />
+                <span className="min-w-0 break-words">
+                  <strong className="font-semibold">{t.budget.lastTryTitle}: </strong>
+                  {view.error}
+                </span>
+              </p>
+            ) : null}
             <p className="m-0 text-[13px] text-muted">
               {t.summaryCost}: {usd.format(view.costUsd)} · {t.toolCalls}: {view.toolCalls}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Link href="/analyses/new" className={primary}>
+              {budgetPause ? (
+                <button ref={reopenRef} type="button" onClick={() => setBudgetOpen(true)} className={primary}>
+                  {t.budget.reopen}
+                </button>
+              ) : null}
+              <Link href="/analyses/new" className={budgetPause ? secondary : primary}>
                 <Icon name="plus" size={15} />
                 {t.newAnalysis}
               </Link>
@@ -444,6 +497,11 @@ export function AnalysisProgress({
           </div>
         ) : null}
       </section>
+
+      {/* 멈춰 있는 동안만 둔다. 이어 가거나 끝나면 없어지고, 다시 멈추면 새로 만들어져 권하는 값도 새로 정해진다. */}
+      {budgetPause ? (
+        <BudgetDialog view={view} open={budgetOpen} locale={locale} text={t.budget} onView={setView} onResolved={onBudgetResolved} onClose={onBudgetClose} />
+      ) : null}
     </div>
   )
 }

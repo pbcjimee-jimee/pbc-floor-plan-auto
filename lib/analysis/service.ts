@@ -16,6 +16,7 @@ import {
   type AgentKit,
 } from './config'
 import { loadKit, reusableKit, type Kit, type StoredKit } from './kit'
+import { MAX_BUDGET_USD } from './limits'
 import type { AnalysisApi, AnalysisEvent, AnalysisRow, DbClient, OutgoingEvent } from './types'
 
 // 분석 한 건의 서버 흐름: 시작(start) → 진행 읽기(poll) → 결과 수령(collect), 그리고 멈춤(cancel).
@@ -61,6 +62,7 @@ const ERR = {
   generatorDown: (message: string) =>
     `생성기 서비스에 연결하지 못했습니다. 다음 확인 때 다시 시도합니다 / Generator unavailable, will retry: ${message}`,
   collect: (detail: string) => `결과를 받지 못했습니다 / Could not collect the results: ${detail}`,
+  partial: (detail: string) => `지금까지의 결과로는 집을 만들 수 없습니다 / The results so far are not enough to build a house: ${detail}`,
   pdfMissing: '올린 PDF를 저장소에서 읽지 못했습니다 / Could not read the uploaded PDF from storage',
 }
 
@@ -379,6 +381,79 @@ function timedOut(ctx: ServiceContext, row: AnalysisRow, kit: AgentKit): boolean
 }
 
 // ───────────────────────────────────────────────────────────────────────────
+// resume: 금액 상한에 닿아 멈춘 분석을 상한을 올려 이어 간다(5단계 작업 7)
+// ───────────────────────────────────────────────────────────────────────────
+
+export type ResumeResult = { ok: true; row: AnalysisRow } | { ok: false; reason: 'state' | 'budget' | 'remote' }
+
+/**
+ * 멈춤을 알린 이벤트(session.status_idle, budget_reached)의 위치. poll은 끝을 알리는 이벤트에서 커서를 넘기지 않으므로,
+ * 이어 간 뒤 그 이벤트를 다시 읽고 서지 않게 커서를 거기로 옮긴다. 그 앞의 이벤트는 poll이 이미 셌다.
+ */
+async function cursorAtPause(ctx: ServiceContext, sessionId: string, from: string | null): Promise<string | null> {
+  let cursor = parseCursor(from)
+  for (let page = 0; page < 20; page++) {
+    const batch = await ctx.api.listEvents(sessionId, { since: cursor?.time ?? null, limit: EVENT_PAGE })
+    const seenAt = cursor ? batch.findIndex((e) => e.id === cursor?.id) : -1
+    const fresh = seenAt >= 0 ? batch.slice(seenAt + 1) : batch
+    if (!fresh.length) break
+    for (const ev of fresh) {
+      if (!ev.processedAt) return formatCursor(cursor)
+      cursor = { time: ev.processedAt, id: ev.id }
+      if (ev.type === 'session.status_idle' && ev.stopReason === 'budget_reached') return formatCursor(cursor)
+    }
+    if (batch.length < EVENT_PAGE) break
+  }
+  return formatCursor(cursor)
+}
+
+/**
+ * 세션의 상한을 budgetCents로 올리고 running으로 되돌린다. Anthropic은 상한이 바뀌면 멈춘 일을 자동으로 이어 간다
+ * (이벤트를 보낼 필요가 없다). 새 상한은 지금 쓴 금액과 지금 상한보다 크고 한도($100) 이하여야 한다.
+ * 멈춰 있던 시간은 시간 상한에 넣지 않는다(started_at을 그만큼 뒤로 옮긴다).
+ * stopped → running으로 바꾼 요청만 Anthropic을 부른다(두 번 눌러도 한 번). 거절되면 멈춘 상태로 되돌린다.
+ */
+export async function resume(ctx: ServiceContext, row: AnalysisRow, budgetCents: number): Promise<ResumeResult> {
+  if (!pausedAtBudget(row) || !row.session_id) return { ok: false, reason: 'state' }
+  if (!Number.isInteger(budgetCents) || budgetCents <= Math.max(row.list_cost_cents, row.budget_cents) || budgetCents > MAX_BUDGET_USD * 100) {
+    return { ok: false, reason: 'budget' }
+  }
+  const sessionId = row.session_id
+  let cursor: string | null
+  try {
+    cursor = await cursorAtPause(ctx, sessionId, row.event_cursor)
+  } catch {
+    return { ok: false, reason: 'remote' }
+  }
+  const now = ctx.now?.() ?? new Date()
+  const ran = row.started_at && row.finished_at ? Date.parse(row.finished_at) - Date.parse(row.started_at) : 0
+  const claimed = await transition(ctx, row.id, 'stopped', {
+    status: 'running',
+    stop_reason: null,
+    error: null,
+    budget_cents: budgetCents,
+    finished_at: null,
+    started_at: new Date(now.getTime() - (Number.isFinite(ran) && ran > 0 ? ran : 0)).toISOString(),
+    event_cursor: cursor,
+  })
+  if (!claimed) return { ok: false, reason: 'state' }
+  try {
+    await ctx.api.updateBudget(sessionId, budgetCents)
+  } catch {
+    await transition(ctx, row.id, 'running', {
+      status: 'stopped',
+      stop_reason: 'budget_reached',
+      budget_cents: row.budget_cents,
+      finished_at: row.finished_at,
+      started_at: row.started_at,
+      event_cursor: row.event_cursor,
+    }).catch(() => null)
+    return { ok: false, reason: 'remote' }
+  }
+  return { ok: true, row: claimed }
+}
+
+// ───────────────────────────────────────────────────────────────────────────
 // collect
 // ───────────────────────────────────────────────────────────────────────────
 
@@ -419,15 +494,42 @@ async function listOutputs(ctx: ServiceContext, sessionId: string) {
 /**
  * 끝난 세션의 결과를 받아 집(초안)을 만든다. running → collecting으로 바꾼 요청만 진행한다(Review Focus 1).
  * 금액·시간 상한으로 멈춘 행(stopped)은 running이 아니므로 여기서 아무것도 하지 않는다(Review Focus 3).
+ * 상한에 닿아 멈춘 분석을 지금까지의 결과로 마무리하는 것은 사용자가 고를 때만 한다(finishStopped).
  */
 export async function collect(ctx: ServiceContext, row: AnalysisRow): Promise<AnalysisRow> {
   if (row.status !== 'running' || !row.session_id) return row
-  const claimed = await transition(ctx, row.id, 'running', { status: 'collecting' })
+  return collectFrom(ctx, row, row.session_id, 'running')
+}
+
+/** 금액 상한에 닿아 멈춘 분석인지(세션은 끝난 것이 아니라 멈춰 있다). */
+export function pausedAtBudget(row: Pick<AnalysisRow, 'status' | 'stop_reason' | 'session_id'>): boolean {
+  return row.status === 'stopped' && row.stop_reason === 'budget_reached' && !!row.session_id
+}
+
+/**
+ * 상한에 닿아 멈춘 분석을 지금까지의 결과로 마무리한다(5단계 작업 7). 세션에 쓸 수 있는 집 원본이 있으면 초안 집을 만들고
+ * done이 된다(stop_reason은 budget_reached로 남아 상한에서 마무리했음을 알린다). 없거나 생성기가 거부하면 집을 만들지 않고
+ * 멈춘 상태로 돌아가 error에 이유를 적는다. 그래야 상한을 올려 계속하기(resume)를 다시 고를 수 있다.
+ */
+export async function finishStopped(ctx: ServiceContext, row: AnalysisRow): Promise<AnalysisRow> {
+  if (!pausedAtBudget(row) || !row.session_id) return row
+  return collectFrom(ctx, row, row.session_id, 'stopped')
+}
+
+async function collectFrom(ctx: ServiceContext, row: AnalysisRow, sessionId: string, from: 'running' | 'stopped'): Promise<AnalysisRow> {
+  const claimed = await transition(ctx, row.id, from, { status: 'collecting' })
   if (!claimed) return readRow(ctx, row.id)
-  const sessionId = row.session_id
+  // 끝난 세션(running에서 옴)의 결과가 쓸 수 없으면 실패다(stop_reason에 collect를 적어 어디서 실패했는지 남긴다).
+  // 멈춘 세션(stopped에서 옴)은 실패가 아니라 멈춘 상태로 돌아간다.
   const fail = async (message: string) =>
-    (await transition(ctx, row.id, 'collecting', { status: 'failed', error: message, finished_at: nowIso(ctx) }).catch(() => null)) ??
-    readRow(ctx, row.id)
+    (await transition(
+      ctx,
+      row.id,
+      'collecting',
+      from === 'running'
+        ? { status: 'failed', stop_reason: 'collect', error: message, finished_at: nowIso(ctx) }
+        : { status: 'stopped', error: ERR.partial(message) },
+    ).catch(() => null)) ?? readRow(ctx, row.id)
 
   try {
     const outputs = await listOutputs(ctx, sessionId)
@@ -449,9 +551,9 @@ export async function collect(ctx: ServiceContext, row: AnalysisRow): Promise<An
     const model = await (ctx.generate ?? generateModel)(house.value)
     if (!model.ok) {
       if (model.error.code === 'house') return fail(ERR.houseRejected(model.error.message))
-      // 생성기 서비스가 잠시 안 될 때는 되돌려 다음 poll이 다시 받게 한다.
+      // 생성기 서비스가 잠시 안 될 때는 온 곳으로 되돌린다(running이면 다음 poll이 다시 받는다).
       return (
-        (await transition(ctx, row.id, 'collecting', { status: 'running', error: ERR.generatorDown(model.error.message) })) ??
+        (await transition(ctx, row.id, 'collecting', { status: from, error: ERR.generatorDown(model.error.message) })) ??
         readRow(ctx, row.id)
       )
     }

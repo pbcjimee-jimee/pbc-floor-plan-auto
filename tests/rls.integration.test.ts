@@ -326,6 +326,44 @@ describe.skipIf(!configured)('RLS 통합 시험(실제 Supabase, service role �
     expect(left.data).toHaveLength(0)
   })
 
+  // 5단계 작업 7: 새 도면 분석의 기본 금액 상한. analysis_config는 직원도 고치는 표라(에이전트·환경 ID), 이 칸만 트리거가 admin으로 막는다.
+  it('analysis_config.default_budget_cents: staff는 읽지만 바꾸지 못하고(다른 칸은 고친다), admin은 범위 안에서 바꾼다', async () => {
+    const staff = users.staff.client
+    const admin = users.admin.client
+    const before = await admin.from('analysis_config').select('default_budget_cents, agent_hash').eq('id', true).single()
+    expect(before.error).toBeNull()
+    const original = before.data!.default_budget_cents
+    expect(original).toBeGreaterThanOrEqual(100)
+    const other = original === 1300 ? 1400 : 1300
+
+    try {
+      const staffRead = await staff.from('analysis_config').select('default_budget_cents').eq('id', true).single()
+      expect(staffRead.data?.default_budget_cents).toBe(original)
+
+      // staff: 기본 상한은 거절(42501), 다른 칸은 그대로 고칠 수 있다(값은 그대로 다시 적는다).
+      const staffUpdate = await staff.from('analysis_config').update({ default_budget_cents: other }).eq('id', true).select('default_budget_cents')
+      expect(staffUpdate.error?.code).toBe('42501')
+      const staffOther = await staff.from('analysis_config').update({ agent_hash: before.data!.agent_hash }).eq('id', true).select('id')
+      expect(staffOther.error).toBeNull()
+      expect(staffOther.data).toHaveLength(1)
+
+      const adminUpdate = await admin.from('analysis_config').update({ default_budget_cents: other }).eq('id', true).select('default_budget_cents')
+      expect(adminUpdate.error).toBeNull()
+      expect(adminUpdate.data?.[0]?.default_budget_cents).toBe(other)
+
+      // 범위(100~10000) 밖은 admin도 넣지 못한다.
+      for (const bad of [99, 10001]) {
+        const outOfRange = await admin.from('analysis_config').update({ default_budget_cents: bad }).eq('id', true).select('default_budget_cents')
+        expect(outOfRange.error?.code).toBe('23514')
+      }
+    } finally {
+      // 실제 설정이다. 시험이 어떻게 끝나든 원래 값으로 돌려놓는다.
+      await admin.from('analysis_config').update({ default_budget_cents: original }).eq('id', true)
+    }
+    const after = await admin.from('analysis_config').select('default_budget_cents').eq('id', true).single()
+    expect(after.data?.default_budget_cents).toBe(original)
+  })
+
   it('admin은 houses를 지우고, 그 집의 공유 링크도 함께 사라진다', async () => {
     const houseId = await staffHouse('admin-delete')
     const live = await staffShare(houseId)

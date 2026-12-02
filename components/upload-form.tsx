@@ -56,12 +56,21 @@ async function readHeader(file: File): Promise<Uint8Array | null> {
   }
 }
 
-export function UploadForm({ text, locale }: { text: UploadFormText; locale: string }) {
+export function UploadForm({
+  text,
+  locale,
+  defaultBudgetUsd,
+}: {
+  text: UploadFormText
+  locale: string
+  /** 금액 상한 칸에 처음 들어가는 값(설정의 기본 금액 상한) */
+  defaultBudgetUsd: number
+}) {
   const router = useRouter()
   const id = useId()
   const [file, setFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
-  const [budget, setBudget] = useState('20')
+  const [budget, setBudget] = useState(() => String(defaultBudgetUsd))
   const [budgetError, setBudgetError] = useState<string | null>(null)
   const [consent, setConsent] = useState(false)
   const [consentError, setConsentError] = useState<string | null>(null)

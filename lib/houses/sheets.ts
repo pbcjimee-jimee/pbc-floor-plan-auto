@@ -149,3 +149,52 @@ export function roomOutlines(source: unknown, level: number): RoomOutline[] {
   }
   return out
 }
+
+// ── 도면 겹쳐 보기의 방 이름(5단계 작업 7): 겹치는 이름은 숨긴다 ──
+
+/** 글자 폭 어림(em). 한글·한자 같은 전각 글자는 1, 영문·숫자·공백은 0.6. */
+export function labelWidthEm(text: string): number {
+  let width = 0
+  for (const char of text) width += (char.codePointAt(0) ?? 0) >= 0x1100 ? 1 : 0.6
+  return width
+}
+
+export type OverlayLabel = {
+  id: string
+  /** 이름을 그릴 자리(쪽 좌표, 글자의 가운데) */
+  x: number
+  y: number
+  text: string
+  /** 클수록 먼저 자리를 잡는다(방의 넓이) */
+  weight: number
+}
+
+/**
+ * 화면에 그릴 방 이름의 id. 방이 촘촘하면 이름이 서로 겹치므로, 큰 방부터 자리를 잡고 이미 놓인 이름과 겹치는 것은 숨긴다.
+ * 이름은 배율과 상관없이 같은 크기(labelPx)로 그리므로 확대하면(pxPerUnit이 커지면) 더 많이 보인다.
+ * keep(고른 방, 포커스가 있는 방)은 언제나 그리고 다른 이름이 자리를 내준다. 숨긴 방도 눌러서 고르면 이름이 보인다.
+ * 화면 크기를 아직 모르면(pxPerUnit이 0 이하) 아무것도 숨기지 않는다.
+ */
+export function pickLabels(labels: OverlayLabel[], opts: { pxPerUnit: number; labelPx: number; keep?: readonly string[] }): Set<string> {
+  const { pxPerUnit, labelPx } = opts
+  if (!(pxPerUnit > 0)) return new Set(labels.map((label) => label.id))
+  const keep = new Set(opts.keep ?? [])
+  const gap = 2
+  const boxes = labels.map((label) => ({
+    id: label.id,
+    weight: label.weight,
+    kept: keep.has(label.id),
+    cx: label.x * pxPerUnit,
+    cy: label.y * pxPerUnit,
+    // 글자 둘레의 흰 테두리까지 넣은 크기
+    w: labelWidthEm(label.text) * labelPx + labelPx * 0.5,
+    h: labelPx * 1.35,
+  }))
+  boxes.sort((a, b) => Number(b.kept) - Number(a.kept) || b.weight - a.weight || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const placed: typeof boxes = []
+  for (const box of boxes) {
+    const hit = placed.some((p) => Math.abs(p.cx - box.cx) < (p.w + box.w) / 2 + gap && Math.abs(p.cy - box.cy) < (p.h + box.h) / 2 + gap)
+    if (box.kept || !hit) placed.push(box)
+  }
+  return new Set(placed.map((box) => box.id))
+}

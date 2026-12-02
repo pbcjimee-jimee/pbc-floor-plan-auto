@@ -67,6 +67,11 @@ export interface AnalysisApi {
    * 파일을 지우다 실패하면 세션을 남긴 채 던진다(다시 부르면 이어서 지운다).
    */
   deleteSession(sessionId: string, pdfMount: string): Promise<void>
+  /**
+   * 세션의 금액 상한을 바꾼다(센트). 상한에 닿아 멈춘 세션은 상한이 바뀌면 멈춘 일을 자동으로 이어 간다.
+   * 새 값은 지금까지 쓴 금액보다 커야 한다(아니면 Anthropic이 400으로 거절한다).
+   */
+  updateBudget(sessionId: string, budgetCents: number): Promise<void>
   /** 올린 파일 하나를 지운다(세션을 만들지 못해 주인이 없어진 도면 PDF). 이미 없으면 지운 것으로 본다. */
   deleteFile(fileId: string): Promise<void>
 }

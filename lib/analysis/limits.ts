@@ -5,6 +5,8 @@ export const MAX_PDF_BYTES = 50 * 1024 * 1024
 /** 분석 한 건의 금액 상한 범위(USD). DB budget_cents 제약 100~10000과 같다 */
 export const MIN_BUDGET_USD = 1
 export const MAX_BUDGET_USD = 100
+/** 새 도면 분석의 기본 금액 상한(USD). 설정(analysis_config.default_budget_cents)을 읽지 못할 때도 이 값을 쓴다 */
+export const DEFAULT_BUDGET_USD = 12
 export const MAX_PDF_NAME = 200
 
 /**

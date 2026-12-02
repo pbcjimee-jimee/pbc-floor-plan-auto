@@ -32,9 +32,11 @@ vi.mock('@/lib/analysis/client', async (importOriginal) => {
 import {
   cancelAnalysis,
   createAnalysis,
+  finishAnalysis,
   getAnalysis,
   listAnalyses,
   pollAnalysis,
+  resumeAnalysis,
   startAnalysis,
 } from '@/lib/actions/analyses'
 
@@ -209,5 +211,78 @@ describe('가짜 분석으로 처음부터 끝까지', () => {
   it('없는 분석과 잘못된 ID', async () => {
     expect(await getAnalysis(ID)).toMatchObject({ ok: false, error: { code: 'not_found' } })
     expect(await pollAnalysis('nope')).toMatchObject({ ok: false, error: { code: 'validation' } })
+  })
+})
+
+// 금액 상한에 닿은 뒤 사용자가 고르는 두 길(5단계 작업 7).
+describe('금액 상한에 닿은 뒤', () => {
+  async function pausedAtBudget() {
+    const { id } = await uploaded('budget-plan.pdf')
+    await startAnalysis(id)
+    for (let i = 0; i < 10; i++) {
+      const res = await pollAnalysis(id)
+      if (res.ok && res.data.status !== 'running') break
+    }
+    const view = await getAnalysis(id)
+    expect(view.ok && view.data).toMatchObject({ status: 'stopped', stopReason: 'budget_reached', budgetUsd: 20, costUsd: 20 })
+    return id
+  }
+
+  async function pollUntilEnd(id: string) {
+    for (let i = 0; i < 20; i++) {
+      const res = await pollAnalysis(id)
+      if (res.ok && res.data.status !== 'running' && res.data.status !== 'collecting') return res
+    }
+    throw new Error('끝나지 않았다')
+  }
+
+  it('resumeAnalysis: 상한을 올리면 이어서 끝까지 가고 집이 만들어진다', async () => {
+    const id = await pausedAtBudget()
+    const resumed = await resumeAnalysis(id, 30)
+    expect(resumed.ok && resumed.data).toMatchObject({ status: 'running', stopReason: null, budgetUsd: 30 })
+    const end = await pollUntilEnd(id)
+    expect(end.ok && end.data.status).toBe('done')
+    expect(end.ok && end.data.houseId).toBeTruthy()
+    expect(db.tables.houses).toHaveLength(1)
+  })
+
+  it.each([
+    ['지금 쓴 금액 이하', 20],
+    ['한도 초과', 101],
+    ['숫자가 아님', Number.NaN],
+  ])('resumeAnalysis: 새 상한이 %s이면 거절하고 멈춘 채로 둔다', async (_name, budget) => {
+    const id = await pausedAtBudget()
+    expect(await resumeAnalysis(id, budget)).toMatchObject({ ok: false, error: { code: 'validation', fields: ['budgetUsd'] } })
+    const view = await getAnalysis(id)
+    expect(view.ok && view.data.status).toBe('stopped')
+  })
+
+  it('finishAnalysis: 지금까지의 결과로 초안 집을 만든다', async () => {
+    const id = await pausedAtBudget()
+    const done = await finishAnalysis(id)
+    expect(done.ok && done.data).toMatchObject({ status: 'done', stopReason: 'budget_reached' })
+    expect(done.ok && done.data.houseId).toBeTruthy()
+    expect(fake.revalidatePath).toHaveBeenCalledWith('/houses')
+  })
+
+  it('finishAnalysis: 집을 만들 수 없으면 멈춘 상태로 돌아가고 이유를 알린다', async () => {
+    const id = await pausedAtBudget()
+    fake.generateModel.mockResolvedValueOnce({ ok: false, error: { code: 'house', message: '방 bed1: 천장 높이가 잘못됐습니다' } })
+    const back = await finishAnalysis(id)
+    expect(back.ok && back.data).toMatchObject({ status: 'stopped', stopReason: 'budget_reached', houseId: null })
+    expect(back.ok && back.data.error).toMatch(/천장 높이/)
+    expect(db.tables.houses).toHaveLength(0)
+  })
+
+  it('상한에서 멈춘 분석이 아니면 둘 다 거절한다. 로그인하지 않으면 부르지 못한다', async () => {
+    const { id } = await uploaded()
+    await startAnalysis(id)
+    expect(await resumeAnalysis(id, 30)).toMatchObject({ ok: false, error: { code: 'validation' } })
+    expect(await finishAnalysis(id)).toMatchObject({ ok: false, error: { code: 'validation' } })
+    expect(await resumeAnalysis('nope', 30)).toMatchObject({ ok: false, error: { code: 'validation', fields: ['id'] } })
+    expect(await finishAnalysis(ID)).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    fake.signedIn = false
+    await expect(resumeAnalysis(id, 30)).rejects.toThrow('NEXT_REDIRECT')
+    await expect(finishAnalysis(id)).rejects.toThrow('NEXT_REDIRECT')
   })
 })

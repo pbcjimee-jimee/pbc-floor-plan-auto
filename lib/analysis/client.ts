@@ -199,6 +199,12 @@ export function createAnthropicApi(client: Anthropic): AnalysisApi {
       }
       await ignoreMissing(() => client.beta.sessions.delete(sessionId))
     },
+    async updateBudget(sessionId, budgetCents) {
+      // shared/managed-agents-core.md § Session budgets: 상한 변경은 sessions.update의 budget, 금액은 센트 문자열.
+      await client.beta.sessions.update(sessionId, {
+        budget: { type: 'limit', max_list_cost: { amount: String(budgetCents), currency: 'USD' } },
+      })
+    },
     async deleteFile(fileId) {
       await ignoreMissing(() => client.beta.files.delete(fileId))
     },

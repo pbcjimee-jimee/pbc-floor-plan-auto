@@ -10,6 +10,8 @@ import {
   rectsOnPage,
   roomOutlines,
   type Sheet,
+  labelWidthEm,
+  pickLabels,
 } from '@/lib/houses/sheets'
 
 // 도면 장 목록과 층별 평면 장·좌표 변환(lib/houses/sheets.ts).
@@ -161,5 +163,56 @@ describe('roomOutlines', () => {
     expect(match?.aligned).toBe(true)
     const onPage = roomOutlines(sample, 0).flatMap((r) => rectsOnPage(match!.toHouse, r.rects))
     expect(onPage.every(([x, z, X, Z]) => x >= 0 && z >= 0 && X <= sheet.width && Z <= sheet.height)).toBe(true)
+  })
+})
+
+// 도면 겹쳐 보기의 방 이름(5단계 작업 7): 겹치는 이름은 숨기고, 확대하면 더 보인다.
+describe('pickLabels', () => {
+  const opts = { pxPerUnit: 1, labelPx: 12 }
+  const label = (id: string, x: number, y: number, text = '방', weight = 1) => ({ id, x, y, text, weight })
+
+  it('서로 떨어진 이름은 모두 보인다', () => {
+    expect([...pickLabels([label('a', 0, 0), label('b', 100, 0), label('c', 0, 100)], opts)].sort()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('겹치면 큰 방(weight)의 이름만 남긴다', () => {
+    const shown = pickLabels([label('small', 0, 0, '욕실', 1), label('big', 5, 2, '거실', 9)], opts)
+    expect([...shown]).toEqual(['big'])
+  })
+
+  it('고른 방과 포커스가 있는 방의 이름은 겹쳐도 보인다(다른 이름이 자리를 내준다)', () => {
+    const labels = [label('small', 0, 0, '욕실', 1), label('big', 5, 2, '거실', 9)]
+    expect([...pickLabels(labels, { ...opts, keep: ['small'] })]).toEqual(['small'])
+    expect([...pickLabels(labels, { ...opts, keep: ['small', 'big'] })].sort()).toEqual(['big', 'small'])
+  })
+
+  it('확대하면(pxPerUnit이 커지면) 겹치던 이름이 떨어져 모두 보인다', () => {
+    const labels = [label('a', 0, 0, '침실 1'), label('b', 20, 0, '침실 2')]
+    expect(pickLabels(labels, opts).size).toBe(1)
+    expect(pickLabels(labels, { ...opts, pxPerUnit: 4 }).size).toBe(2)
+  })
+
+  it('긴 이름은 더 넓은 자리를 차지한다(한글은 한 글자가 영문보다 넓다)', () => {
+    expect(labelWidthEm('거실')).toBeGreaterThan(labelWidthEm('ab'))
+    const far = [label('a', 0, 0, 'WC'), label('b', 40, 0, 'WC')]
+    expect(pickLabels(far, opts).size).toBe(2)
+    const long = [label('a', 0, 0, '마스터 베드룸 드레스룸'), label('b', 40, 0, 'WC')]
+    expect(pickLabels(long, opts).size).toBe(1)
+  })
+
+  it('세로로만 떨어진 이름: 글자 높이보다 멀면 모두 보인다', () => {
+    expect(pickLabels([label('a', 0, 0), label('b', 0, 10)], opts).size).toBe(1)
+    expect(pickLabels([label('a', 0, 0), label('b', 0, 30)], opts).size).toBe(2)
+  })
+
+  it('같은 조건이면 결과가 순서에 흔들리지 않는다(id 순)', () => {
+    const labels = [label('b', 0, 0), label('a', 1, 1)]
+    expect([...pickLabels(labels, opts)]).toEqual(['a'])
+    expect([...pickLabels([...labels].reverse(), opts)]).toEqual(['a'])
+  })
+
+  it('빈 목록, 화면 크기를 아직 모를 때(pxPerUnit 0)는 아무것도 숨기지 않는다', () => {
+    expect(pickLabels([], opts).size).toBe(0)
+    expect(pickLabels([label('a', 0, 0), label('b', 0, 0)], { ...opts, pxPerUnit: 0 }).size).toBe(2)
   })
 })

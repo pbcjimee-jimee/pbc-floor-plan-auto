@@ -60,7 +60,12 @@ app/(app)/houses/page.tsx, components/delete-button.tsx   목록의 삭제 버�
 viewer/app.js, viewer/template.html, viewer/style.css, lib/houses/view.ts   3D 방 이름표와 켜고 끄기  (작업 5)
 supabase/migrations/20261203000000_house_notes.sql  house_notes 표와 RLS                             (작업 6)
 lib/actions/notes.ts, components/notes-panel.tsx, app/(app)/houses/[id]/page.tsx, components/house-editor.tsx   (작업 6)
-supabase/migrations/20261202010000_analysis_default_budget.sql, app/(app)/settings/page.tsx   분석 기본 금액 상한 (작업 7)
+supabase/migrations/20261203010000_analysis_default_budget.sql, lib/actions/analysis-settings.ts,
+app/(app)/settings/page.tsx, components/analysis-settings-form.tsx   분석 기본 금액 상한($12, "수정" 버튼) (작업 7)
+lib/analysis/service.ts (resume·finishStopped), lib/actions/analyses.ts (resumeAnalysis·finishAnalysis),
+components/budget-dialog.tsx, components/analysis-progress.tsx   금액 상한에 닿은 뒤의 선택 창 (작업 7)
+viewer/template.html·style.css·quote.js·page.html, app/s/[token]/page.tsx   공유 화면 이름 "PBC - Floor Plan Auto" (작업 7)
+lib/houses/sheets.ts (pickLabels), components/overlay-panel.tsx   도면 겹쳐 보기의 방 이름 겹침 (작업 7)
 ```
 
 ## 작업 사이의 약속 (인터페이스)
@@ -111,7 +116,7 @@ create table public.house_notes (
 
 - [x] 작업 폴더가 깨끗한지 확인한다(`next-env.d.ts`만 수정 상태).
 - [x] `git branch Calculate main`으로 지금 `main`(견적 기능이 모두 있는 상태)을 가리키는 브랜치를 만든다. 기준 커밋의 해시를 적어 둔다.
-- [ ] 사용자 승인 뒤 `git push origin Calculate`(로컬 브랜치는 만들었다. push는 묶음 1 확인 때 함께 묻는다). Vercel이 이 브랜치의 미리보기 배포를 한 번 만든다(운영 주소는 바뀌지 않는다).
+- [x] 사용자 승인 뒤 `git push origin Calculate`(2026-12-03 push. 이미 배포된 커밋이라 미리보기 배포는 새로 만들어지지 않았다). Vercel이 이 브랜치의 미리보기 배포를 한 번 만든다(운영 주소는 바뀌지 않는다).
 - [x] `CLAUDE.md`에 한 줄: 견적·단가·금액 기능은 `Calculate` 브랜치(기준 커밋 해시)에 있고 `main`에는 없다.
 - 끝: `git ls-remote origin Calculate`가 기준 커밋을 보여 준다.
 
@@ -206,8 +211,14 @@ create table public.house_notes (
 
 ### 작업 7 — 분석 설정과 남은 문제
 
-- [ ] 분석 기본 금액 상한: `analysis_config`에 `default_budget_cents`(100~10000, 기본 2000) 칸을 더하는 마이그레이션(승인 뒤 적용). `/settings`를 "분석 설정"으로 다시 만든다(관리자만 수정). 올리기 화면의 금액 상한 기본값이 이 값을 따른다.
-- [ ] 4단계에서 남은 문제: 생성기가 거부해 실패한 분석의 진행 표시, 도면 겹쳐 보기의 방 이름 겹침, 뷰어 머리글·바닥글의 "Surface Ledger"를 앱 이름으로 통일.
+사용자 결정(2026-12-03): 기본 상한은 **$12**이고 "수정" 버튼으로 바꿀 수 있게 한다. 상한에 닿으면 **안내 창을 열어 "계속 진행"과 "현재까지 진행한 결과로 마무리" 가운데 고르게** 한다. 앱 이름은 "Floor Plan Auto"로 통일하고, 공유 화면의 이름은 **"PBC - Floor Plan Auto"**다.
+
+- [x] 금액 상한에 닿은 뒤의 선택(서버): `lib/analysis/service.ts`에 `resume`(상한을 올려 이어 가기)와 `finishStopped`(지금까지의 결과로 마무리), `lib/analysis/types.ts`·`client.ts`·`fake.ts`에 `updateBudget`, `lib/actions/analyses.ts`에 `resumeAnalysis(id, budgetUsd)`·`finishAnalysis(id)`. Anthropic 세션은 상한에 닿으면 끝나지 않고 멈춰 있고, 상한을 바꾸면 이벤트를 보내지 않아도 스스로 이어 간다(문서로 확인). 새 상한은 지금까지 쓴 금액과 지금 상한보다 크고 $100 이하여야 한다.
+- [x] 선택 안내 창(화면): `components/budget-dialog.tsx`. 진행 화면이 상한에 닿은 것을 알게 되면 한 번 저절로 열린다(멈춘 분석을 다시 열었을 때도). "나중에 정하기"·Esc로 닫으면 아무 일도 하지 않고, 진행 화면의 "계속할지 마무리할지 고르기" 버튼으로 다시 연다.
+- [x] 분석 기본 금액 상한(코드): `DEFAULT_BUDGET_USD = 12`(`lib/analysis/limits.ts`), `lib/actions/analysis-settings.ts`(`getAnalysisSettings`·`updateDefaultBudget`), `/settings` "분석 설정"(값과 "수정" 버튼 → 입력칸·저장·취소), 머리글의 "설정" 메뉴, 올리기 화면의 금액 상한 기본값.
+- [x] 분석 기본 금액 상한(DB): `supabase/migrations/20261203010000_analysis_default_budget.sql`(`analysis_config.default_budget_cents`, 100~10000, 기본 1200, 이 칸은 admin만 바꾸게 하는 트리거). 사용자 승인을 받아 2026-12-03에 실제 DB에 적용했다.
+- [x] 4단계에서 남은 문제: 결과 수령에서 실패한 분석(집 원본 없음, 생성기 거부)은 `stop_reason`에 `collect`를 적어 단계 표시가 "결과 받는 중"에서 멈춘 것으로 보인다. 도면 겹쳐 보기의 방 이름은 큰 방부터 자리를 잡고 겹치는 이름을 숨긴다(확대하면 더 보이고, 고른 방·포커스가 있는 방은 언제나 보인다). 뷰어 머리글·바닥글·탭 제목·공유 제목의 "Surface Ledger"를 "PBC - Floor Plan Auto"로 바꿨다(앱 안 화면은 "Floor Plan Auto" 그대로).
+- [ ] 실제 API로 "상한을 올려 계속 진행" 한 번 돌려 보기(유료. 금액 상한을 승인받은 뒤). 가짜 분석과 단위 시험으로만 확인했다.
 - [x] 사용자: Vercel에 `ANTHROPIC_API_KEY` 등록(2026-12-02. 아래 실제 분석이 돈 것으로 확인).
 - [ ] 사용자: Supabase에서 새 가입 끄기.
 - [x] 실제 주소에서 분석 한 건: 2026-12-02에 사용자가 "102" 도면(평면 한 장: 지하·1층·지붕 평면)으로 돌려 초안이 만들어졌다. DB 기록: 23.5분, $6.09 / 상한 $10, 도구 호출 62회, 채점 1차 수정 필요 → 2차 통과, 방 25개·2개 층, 확인할 항목 30개, 미리보기 1장. 배포 환경에서 시작·상태 조회·결과 수령이 모두 된다는 뜻이다.
@@ -318,3 +329,39 @@ create table public.house_notes (
 - 알게 된 것: `npm run test:rls`가 끝나며 로그아웃하면 같은 계정의 브라우저 로그인도 끊긴다.
 
 끝난 뒤 `npm run verify` 통과(Vitest 349개 통과·10개 건너뜀, 파이썬 108개, 빌드), `node viewer/check-build.cjs` 통과.
+
+**2026-12-03 — 묶음 1·2 커밋과 배포.** 커밋 `2938806`을 `main`에 push했고 Vercel이 자동으로 운영 배포했다(Ready). `Calculate` 브랜치(`f56ce0c`)도 push했다.
+실제 주소에서 확인한 것: 로그인 없이 열면 로그인 화면으로 간다, 생성기는 비밀값 없는 요청을 거절한다, Bellara 공유 화면이 "모델 탐색 / 물량표" 탭과 방 이름표 9개, "방 이름" 버튼으로 열리고 금액 글자가 없다, 물량표의 합계가 1,140.3 m²로 전과 같다, 공유 화면에 메모가 없다.
+확인하지 못한 것: 실제 주소의 로그인 뒤 화면(집 목록의 삭제 버튼, 메모 패널). 로컬 서버에서 같은 DB로 확인했다.
+
+**2026-12-03 — 작업 7 구현(커밋 전, 작업 폴더).** 기준 커밋 `2938806`.
+
+판단한 것(계획이 정하지 않았거나 계획과 다르게 한 것):
+
+- 기본 상한의 수정 권한은 **관리자만**이다(직원에게는 값과 "관리자만 바꿀 수 있습니다" 안내만 보인다). 사용자는 "수정 가능하게"라고만 했다. 직원도 분석마다 올리기 화면에서 상한을 바꿀 수 있으므로 일에는 지장이 없다. 직원도 바꾸게 하려면 `updateDefaultBudget`의 역할 검사와 마이그레이션의 트리거를 빼면 된다.
+- 기본 상한은 코드 상수($12)와 DB 값 두 곳에 있다. DB 칸이 아직 없거나 읽지 못하면 $12로 동작한다(배포와 DB 적용의 순서에 묶이지 않고, 설정을 못 읽어도 분석은 시작할 수 있다).
+- `analysis_config`는 분석을 시작하는 직원도 고치는 표다(에이전트·환경 ID). 표 권한과 RLS 정책은 그대로 두고 `default_budget_cents`만 트리거(`app_auth.guard_default_budget`)로 admin에게 묶었다.
+- 선택 창의 처음 포커스는 버튼이 아니라 제목이다. 금액이 드는 선택이고 창이 저절로 열리므로 Enter 한 번에 금액이 나가지 않게 했다.
+- "현재까지 진행한 결과로 마무리"로 만든 분석은 `done`이고 `stop_reason`은 `budget_reached`로 남는다. 진행 화면이 "상한에서 멈춘 뒤 현재까지 결과로 만든 초안"이라고 알린다. 결과가 덜 돼 집을 만들 수 없으면 실패로 끝내지 않고 멈춘 상태로 돌아가 이유를 보인다(상한을 올려 계속하기를 다시 고를 수 있다).
+- 이어 가면 멈춰 있던 시간은 시간 상한(`maxMinutes`)에 넣지 않는다(`started_at`을 그만큼 뒤로 옮긴다). 사용자가 며칠 뒤에 골라도 바로 시간 상한에 걸리지 않는다.
+- 좁은 화면의 공유 화면 머리글: 이름이 길어져 400px 이하에서 글자를 15px로, 380px 이하에서는 13px 두 줄로 접는다. 언어 버튼은 줄바꿈하지 않는다.
+- 올리기 화면의 안내 문구("상한에 닿으면 집은 만들어지지 않습니다")를 새 동작에 맞게 고쳤다.
+
+확인한 것:
+
+- 시험: `tests/analysis-service.test.ts`(이어 가기·마무리), `tests/analysis-actions.test.ts`, `tests/analysis-progress-view.test.ts`, `tests/analysis-settings-actions.test.ts`(19개), `tests/sheets.test.ts`(`pickLabels`). `node viewer/check-build.cjs` 통과.
+- 로컬 서버(가짜 분석, 같은 DB, 관리자 계정): 상한 $12에서 창이 저절로 열림 → "나중에 정하기"·Esc·다시 열기 → 낮은 값·한도 초과 값의 안내 → $17로 계속 진행(분석 중으로 돌아가 완료, 지난 시간이 이어짐) / 현재까지 결과로 마무리(완료, 초안 열기). 처리 뒤 포커스가 상태 안내로 간다. 390px 폭과 영어.
+- 설정 화면: $12.00과 "수정", 입력칸으로 포커스, 잘못된 값 안내, 취소. DB 적용 전에는 저장이 "저장하지 못했습니다"로 끝났고(포커스는 입력칸으로 돌아간다), 적용 뒤에는 $15.50으로 저장 → 올리기 화면의 기본값이 15.5 → 다시 $12로 저장까지 확인했다. 직원 계정에는 "수정" 버튼이 없고 "관리자만 바꿀 수 있습니다"가 보인다.
+- DB 적용 뒤: 값 1200, 트리거 2개(`stamp_row`, `guard_default_budget`), 집 2채·분석 1건 그대로. 보안 권고는 전과 같은 3건(공유용 `get_shared_house`, 유출 비밀번호 검사 꺼짐)이고 새로 생긴 것은 없다. `npm run test:rls` 11개 통과(직원은 이 칸을 바꾸면 42501로 거절되고 다른 칸은 고친다, 관리자는 바꾼다, 범위 밖 값은 거절).
+- `npm run verify` 통과(Vitest 401개 통과·11개 건너뜀, 파이썬 108개, 빌드에 `/settings` 포함).
+- 생성기가 거부하는 가짜 분석: 단계 표시가 "결과 받는 중 (여기서 멈춤)".
+- 공유 화면(Bellara): 머리글·바닥글 "PBC - Floor Plan Auto", 탭 제목 "〈집 제목〉 · PBC - Floor Plan Auto". 430·390·380·360·320px, 한국어·영어에서 가로 넘침 없음.
+- 도면 겹쳐 보기("102", 1층 방 15개): 맞춤 배율에서 이름 8개(겹침 0), 338%에서 15개(겹침 0), 390px 폭에서 3개(겹침 0). 숨은 방을 고르면 그 이름이 보인다.
+- 확인에 쓴 가짜 분석 4건과 시험용 집 3채는 앱의 삭제 기능으로 지웠다(집 2채·분석 1건으로 돌아옴).
+
+확인하지 못한 것:
+
+- 실제 API에서 상한을 올려 이어 가기(유료 실행). 가짜 분석과 문서로만 확인했다. 세션이 멈춘 채로 얼마나 오래 이어 갈 수 있는지도 모른다(이어 가기가 거절되면 창에 "상한을 올리지 못했습니다"가 보이고 멈춘 그대로 남는다).
+- "현재까지 결과로 마무리"가 집을 만들지 못하는 화면(단위 시험만).
+- 스크린리더, 실제 휴대폰.
+- 결과 수령 도중 서버 요청이 끊기면 분석이 "결과 받는 중"에 머문다(4단계부터 있던 한계. 이번에 고치지 않았다).

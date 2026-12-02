@@ -39,3 +39,7 @@
 .opt-add input[type=text]{width:100%}
 .opt-add label:first-of-type{flex-basis:100%}
 }
+/* 머리글 이름 "PBC - Floor Plan Auto"는 길다. 좁은 화면에서는 글자를 줄이고, 더 좁으면(380px 이하) 두 줄로 접어 가로로 넘치지 않게 한다. */
+@media(max-width:400px){.brand{font-size:15px;letter-spacing:-.5px;gap:6px}.brand svg{width:24px;height:24px}}
+@media(max-width:380px){.brand{font-size:13px;line-height:1.08;white-space:normal;max-width:106px}}
+.utilities .lang{white-space:nowrap;flex-shrink:0}
