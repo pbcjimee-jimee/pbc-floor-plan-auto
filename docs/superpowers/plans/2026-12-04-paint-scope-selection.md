@@ -216,7 +216,7 @@ export function scopeBrief(scope: readonly PaintCat[]): string  // AI에게 줄 
 
 **Files:** Create `supabase/migrations/20261204000000_analysis_paint_scope.sql` · Modify `lib/supabase/database.types.ts`, `lib/actions/analyses.ts`, `components/upload-form.tsx`, `lib/analysis/service.ts`, `components/analysis-progress.tsx`, `lib/i18n.ts`, `tests/analysis-actions.test.ts`, `tests/analysis-service.test.ts`, `tests/upload-form.test.ts`, `tests/rls.integration.test.ts`
 
-- [ ] 마이그레이션을 쓴다. **사용자 승인 뒤 조정자가 적용**하고 보안 점검(`get_advisors`)을 본다.
+- [x] 마이그레이션을 쓴다. **사용자 승인 뒤 조정자가 적용**하고 보안 점검(`get_advisors`)을 본다. (2026-12-04 사용자 승인 뒤 실제 DB에 적용. 보안 경고는 전과 같은 3건. `npm run test:rls` 12 통과 / 1 건너뜀)
 
 ```sql
 alter table public.analyses
@@ -247,7 +247,7 @@ alter table public.analyses
 ## 작업 7 — 확인과 실제 분석
 
 - [x] `npm run verify`. (2026-12-04, 검토 결함 수정 뒤 다시: Vitest 505 통과 / 12 건너뜀, 파이썬 135 통과, 빌드 성공)
-- [ ] 로컬(가짜 분석, 관리자·직원): 범위를 골라 올리기 → 초안 집의 범위 → 패널에서 바꾸기 → 저장 → 공유 화면. (관리자로 패널 · 저장 · 공유 · 업로드 화면의 검사까지는 봤다. **범위를 골라 올린 분석이 집이 되는 흐름과 직원 계정은 DB 칸을 적용한 뒤에 본다.**) 1280px·390px, 한국어·영어, 키보드만으로 체크박스 묶음 조작, 섞임 상태 읽힘.
+- [x] 로컬(가짜 분석, 관리자): 범위를 골라 올리기 → 초안 집의 범위 → 패널에서 바꾸기 → 저장 → 공유 화면. (관리자로 패널 · 저장 · 공유 · 업로드 화면의 검사까지는 봤다. DB 칸 적용 뒤 범위(실내 전체 + 외벽 렌더 + 페이샤)를 골라 올린 가짜 분석이 끝나 진행 화면에 범위가 보이고, 만들어진 초안 집에 같은 범위(18개 중 9개)가 들어 있는 것까지 봤다. 직원 계정으로는 보지 않았다.) 1280px·390px, 한국어·영어, 키보드만으로 체크박스 묶음 조작, 섞임 상태 읽힘.
 - [x] 예전 집: Bellara 원본의 합계가 그대로이고(1,140.3 m²), 새 항목을 켜면 수량이 나온다(페이샤 84.76 m 등, `meta.gen` 다시 만들기). 저장하지 않았다. ("102"는 2026-12-04 아침에 실제 사이트에서 지워져 볼 수 없었다. Bellara 공유 링크는 새 코드가 배포된 뒤에 본다.)
 - [ ] **유료, 사용자가 금액 상한을 승인한 뒤**: 범위를 고른 실제 분석 한 건. 외벽 재료, 다운파이프, 확인할 항목이 범위에 맞게 나오는지 본다.
 - [x] `docs/superpowers/plans/2026-12-02-stage5-scope-and-polish.md`의 묶음 5 줄과 실행 기록을 고친다.
