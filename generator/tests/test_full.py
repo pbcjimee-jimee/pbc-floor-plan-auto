@@ -36,10 +36,13 @@ class Full(unittest.TestCase):
 
     def test_minimal_house_generates(self):
         m = generate(minimal_house())
-        self.assertEqual({r['c'] for r in m['rows']}, {'walls', 'render', 'doors', 'ceil'})
+        # D1은 외벽의 여닫이문이라 실내 면(doors)·바깥 면(doorsExt)과 아키트레이브 양쪽이 생긴다.
+        self.assertEqual({r['c'] for r in m['rows']},
+                         {'walls', 'render', 'doors', 'ceil', 'doorsExt', 'arch', 'archExt', 'skirt'})
 
     def test_meta(self):
         m = self.model['meta']
+        self.assertEqual(m['gen'], 2)
         self.assertEqual(m['title'], '4 Bellara Avenue')
         self.assertEqual(m['baseRL'], 6.0)
         self.assertEqual([l['en'] for l in m['levels']], ['Garage', 'Ground', 'Upper'])

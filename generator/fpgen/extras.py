@@ -149,7 +149,11 @@ def build(b, walls):
         elif op == 'downpipe':
             x, z = e['at']
             half = e.get('half', .036 * b.S)
-            b.box(key(l, 'roof', 'frame', e['obj']), x - half, z - half, x + half, z + half, e['rl'], b.roof_rl(e['roof'], x, z))
+            top = b.roof_rl(e['roof'], x, z)
+            b.box(key(l, 'roof', 'frame', e['obj']), x - half, z - half, x + half, z + half, e['rl'], top)
+            # 다운파이프는 개마다 한 줄(길이 = 지붕면 − 하단, m).
+            b.record(l, 'downpipe', e['obj'], top - e['rl'], ref=b.refs.get('eaves', ''),
+                     dims=f'RL {e["rl"]:.2f} → {top:.2f}', unit='m')
         elif op == 'stoneJoints':
             stone_joints(b, e)
         else:

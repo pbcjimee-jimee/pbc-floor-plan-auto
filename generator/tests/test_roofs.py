@@ -18,7 +18,10 @@ class Roofs(unittest.TestCase):
     def test_eaves_rows_match_baseline(self):
         self.assertEqual([r for r in self.b.rows if r['c'] == 'eaves'],
                          [r for r in self.ref['rows'] if r['c'] == 'eaves'])
-        self.assertEqual({r['o'] for r in self.b.rows}, {'eaves', 'balsoff'})
+        self.assertEqual({r['o'] for r in self.b.rows if r['c'] == 'eaves'}, {'eaves', 'balsoff'})
+        # 페이샤·거터는 지붕마다 한 줄씩, 대상은 면과 같은 'fascia'.
+        self.assertEqual(sorted((r['c'], r['l'], r['o']) for r in self.b.rows if r['c'] != 'eaves'),
+                         [('fascia', 1, 'fascia'), ('fascia', 2, 'fascia'), ('gutter', 1, 'fascia'), ('gutter', 2, 'fascia')])
 
     def test_roof_faces_match_baseline(self):
         # 다운파이프(drain)는 외부 요소라 작업 6에서 만든다.

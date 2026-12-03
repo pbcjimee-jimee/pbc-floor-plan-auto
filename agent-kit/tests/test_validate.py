@@ -53,8 +53,8 @@ class ValidateTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertTrue(rep['ok'])
                 expected = generator_totals(load_house(path))
-                for c, v in rep['totals'].items():
-                    self.assertAlmostEqual(v, expected.get(c, 0), places=2)
+                for c, v in {**rep['totals'], **rep['lengths']}.items():
+                    self.assertAlmostEqual(v, expected.get(c, 0), delta=0.0051)  # 보고는 소수 둘째 자리 반올림
                 self.assertEqual(rep['warnings'], [])
 
     def test_bellara_known_totals(self):
@@ -64,10 +64,70 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual([len(lv['rooms']) for lv in rep['levels']], [2, 7, 7])
         self.assertEqual(rep['levels'][1]['openings']['window']['count'], 13)
 
+    def test_bellara_lengths(self):
+        _, rep = self.report(BELLARA)
+        self.assertEqual(set(rep['lengths']), {'arch', 'archExt', 'skirt', 'fascia', 'gutter', 'downpipe'})
+        self.assertTrue(all(v > 0 for v in rep['lengths'].values()), rep['lengths'])
+        self.assertAlmostEqual(rep['totals']['entry'], 3.27, places=2)
+
+    def test_ext_finish_materials(self):
+        h = json.loads(SAMPLE.read_text(encoding='utf-8'))
+        for finish in ('clad', 'render', 'brick', 'other'):
+            with self.subTest(finish=finish):
+                h['levels'][0]['extFinish'] = finish
+                code, rep = self.report(self.write(h))
+                self.assertEqual(code, 0, rep)
+                self.assertGreater(rep['totals'][finish], 0)
+        h['levels'][0]['extFinish'] = 'brick'
+        h['levels'][0]['extFinishBy'] = {'N': 'clad'}
+        code, rep = self.report(self.write(h))
+        self.assertEqual(code, 0, rep)
+        self.assertGreater(rep['totals']['clad'], 0)
+        self.assertGreater(rep['totals']['brick'], 0)
+
+    def test_level_finish_and_paint_note(self):
+        # 층별 외벽 재료와 도면의 도장 표기(extPaint: true 도장, false 칠하지 않음, 없음 표기 없음)를 보인다.
+        h = json.loads(SAMPLE.read_text(encoding='utf-8'))
+        for paint, word in ((True, '도장'), (False, '칠하지 않음'), (None, '표기 없음')):
+            with self.subTest(extPaint=paint):
+                if paint is None:
+                    h['levels'][0].pop('extPaint', None)
+                else:
+                    h['levels'][0]['extPaint'] = paint
+                path = self.write(h)
+                code, rep = self.report(path)
+                self.assertEqual(code, 0, rep)
+                lv = rep['levels'][0]
+                self.assertEqual((lv['extFinish'], lv['extFinishBy'], lv['extPaint']), ('render', {}, paint))
+                code, out = run(path)
+                self.assertEqual(code, 0)
+                self.assertIn(f'외벽 재료: render · 도면의 도장 표기: {word}', out)
+        h['levels'][0]['extFinishBy'] = {'N': 'brick'}
+        code, out = run(self.write(h))
+        self.assertIn('외벽 재료: render (N brick)', out)
+
+    def test_ext_paint_not_boolean_fails(self):
+        h = json.loads(SAMPLE.read_text(encoding='utf-8'))
+        h['levels'][0]['extPaint'] = 'yes'
+        code, out = run(self.write(h))
+        self.assertEqual(code, 1)
+        self.assertIn('extPaint', out)
+
+    def test_unknown_ext_finish_fails(self):
+        # 모르는 외벽 재료는 생성기가 거절한다(장부 분류가 될 수 없다). 허용 값을 함께 보여 준다.
+        for change in ({'extFinish': 'stone'}, {'extFinishBy': {'N': 'paint'}}):
+            with self.subTest(change=change):
+                h = json.loads(SAMPLE.read_text(encoding='utf-8'))
+                h['levels'][0].update(change)
+                code, out = run(self.write(h))
+                self.assertEqual(code, 1)
+                self.assertIn(next(iter(change)), out)
+                self.assertIn('clad, render, brick, other', out)
+
     def test_text_output(self):
         code, out = run(BELLARA)
         self.assertEqual(code, 0)
-        for text in ('[층 0:', 'garage', '분류별 합계', 'walls 541.70', '장부 점검: 경고 없음'):
+        for text in ('[층 0:', 'garage', '분류별 합계', 'walls 541.70', '길이 합계 (m)', 'skirt 174.11', '장부 점검: 경고 없음'):
             self.assertIn(text, out)
 
     def test_overlapping_rooms_fail_with_room_ids(self):

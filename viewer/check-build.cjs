@@ -6,6 +6,7 @@
 // 5) mount가 채우는 본문(template.html)에 제목 h1이 들어가고 빈 {{자리}}가 남지 않아야 한다.
 // 6) 앱용 빌드(build-embed.cjs → public/viewer/)가 mount를 내보내는 ESM이고, CSS 규칙이 모두 .fpa-viewer 아래로 좁혀져 있어야 한다.
 // 7) 빌드 산출물에 API 키 모양의 글자가 없어야 한다.
+//    또 도장 범위의 새 분류 이름표(페이샤·Fascia 등, viewer/scope.js)가 두 빌드에 들어 있어야 한다.
 // 8) 표시 모델 글자에 HTML·스크립트를 넣은 모델(out/xss-model.json → out/xss.html)에서 그 글자가 HTML로 해석되지 않아야 한다.
 //    정적 검사(템플릿·<head>)는 늘 하고, gstack browse가 있으면 브라우저에서 모든 탭·층·모드·언어를 돌며 실행 검사도 한다
 //    (FPA_BROWSE=<browse 실행 파일>로 바꿀 수 있고, FPA_BROWSE=0이면 건너뛴다).
@@ -110,6 +111,33 @@ const styleRules = (fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8').m
 check(selectors.length > 100, `viewer.css: 선택자를 거의 못 찾음(${selectors.length})`);
 check(selectors.every(s => /^\.fpa-viewer(\s|$)/.test(s.trim())), 'viewer.css: .fpa-viewer 밖에 걸리는 선택자 ' + selectors.filter(s => !/^\.fpa-viewer(\s|$)/.test(s.trim())).slice(0, 5).join(' | '));
 check((embedCss.match(/\{/g) || []).length === styleRules - 1, `viewer.css 규칙 수(${(embedCss.match(/\{/g) || []).length})가 style.css(${styleRules})에서 body{margin:0} 하나를 뺀 것과 다름`);
+
+// 도장 범위의 새 분류 이름표가 두 빌드에 들어 있어야 한다(viewer/scope.js). esbuild는 한글을 \uXXXX로 바꿔 넣으므로 두 모양을 모두 본다.
+const asciiEsc = s => s.replace(/[^\x00-\x7f]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+for (const label of ['페이샤', 'Fascia', '거터', 'Gutter', '다운파이프', 'Downpipes', '걸레받이', 'Skirting', '외벽 렌더', '외벽 벽돌', 'Brick', '아키트레이브 실내', '외부 목부', '도면에서 찾지 못함', 'not found on drawings'])
+  for (const [name, text] of [['단일 HTML 스크립트', scripts.bellara || ''], ['viewer.js', embedJs]])
+    check(text.includes(label) || text.includes(asciiEsc(label)), `${name}: 새 분류 이름표 "${label}"가 없음`);
+
+// 외부 도면이 없는 집의 외벽 재료 줄(lib/houses/ledger.ts와 같은 규칙): 뷰어는 장부 줄을 scope.js paintRows 한 곳으로만 읽고,
+// 외부 도면이 없는 시험 집에서는 clad·render·brick 생성기 줄이 빠져 그 외벽 면에 도장 분류가 붙지 않는다. Bellara(외부 도면 있음)는 줄이 그대로다.
+{
+  // viewer/package.json에 type:module이 없어 .js ESM을 바로 가져오면 node가 경고한다. 글자 그대로 data: 모듈로 가져온다(scope.js는 import가 없다).
+  const sc = await import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(path.join(__dirname, 'scope.js'))).toString('base64'));
+  for (const f of ['app.js', 'quote.js']) check(!/\bM\.rows\b/.test(fs.readFileSync(path.join(__dirname, f), 'utf8')), `${f}: 장부 줄을 paintRows(RW)를 거치지 않고 M.rows로 읽음`);
+  check(/const RW=paintRows\(M\)/.test(fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8')), 'app.js: RW=paintRows(M)가 없음');
+  const sm = JSON.parse(fs.readFileSync(path.join(out, 'sample-model.json'), 'utf8'));
+  const bm = JSON.parse(fs.readFileSync(path.join(out, 'bellara-model.json'), 'utf8'));
+  const wall = r => sc.EXT_WALL.includes(r.c);
+  check(sm.meta.has.exterior === false && sm.rows.some(wall), '시험 집: 외부 도면이 없고 생성기 외벽 줄이 있어야 이 검사가 뜻이 있음');
+  check(!sc.paintRows(sm).some(wall), '시험 집(외부 도면 없음): paintRows에 외벽 재료 줄이 남음');
+  check(sc.paintRows(sm).length === sm.rows.filter(r => !wall(r)).length, '시험 집: paintRows의 줄 수가 외벽 재료 줄만 뺀 수와 다름');
+  const ix = sc.rowIndex(sc.paintRows(sm));
+  const painted = Object.keys(sm.faces).map(k => k.split('|')).filter(([l, grp, mat, obj]) => sc.faceCats({ l: Number(l), grp, mat, obj }, ix).some(c => sc.EXT_WALL.includes(c)));
+  check(!painted.length, '시험 집: 외벽 면에 도장 분류가 붙음 ' + painted.slice(0, 3).map(p => p.join('|')).join(', '));
+  check(sc.paintRows(bm) === bm.rows, 'Bellara(외부 도면 있음): paintRows가 줄을 바꿈');
+  const bix = sc.rowIndex(bm.rows);
+  check(sc.faceCats({ l: 2, grp: 'body', mat: 'clad', obj: 'facN' }, bix)[0] === 'clad', 'Bellara: 클래딩 면이 clad로 읽히지 않음');
+}
 
 // API 키 모양의 글자(.env는 열지 않고 산출물만 본다)
 const SECRET_RE = /sk-ant-[\w-]{8,}|sk-[A-Za-z0-9]{20,}|ANTHROPIC_API_KEY|SUPABASE_SERVICE_ROLE|service_role/;

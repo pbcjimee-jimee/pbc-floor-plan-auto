@@ -14,11 +14,12 @@ export async function generateMetadata(): Promise<Metadata> {
 const pageClass =
   'mx-auto w-full max-w-[880px] break-keep px-[clamp(16px,3.4vw,64px)] pb-10 max-[950px]:px-[18px] max-[430px]:px-[10px]'
 
-// 새 도면 분석(작업 D): PDF 고르기, 금액 상한(처음 값은 설정의 기본 금액 상한), 전송 알림 확인 → 시작하면 진행 화면으로 간다.
+// 새 도면 분석(작업 D): PDF 고르기, 도장 범위(기본 전부 켬), 금액 상한(처음 값은 설정의 기본 금액 상한), 전송 알림 확인 → 시작하면 진행 화면으로 간다.
 export default async function NewAnalysisPage() {
   await requireUser()
   const lang = await getLang()
-  const t = getMessages(lang).analysis
+  const messages = getMessages(lang)
+  const t = messages.analysis
   // 금액 상한 칸의 처음 값은 설정(/settings)의 기본 금액 상한이다. 읽지 못하면 $12.
   const settings = await getAnalysisSettings()
   const defaultBudgetUsd = settings.ok ? settings.data.defaultBudgetUsd : DEFAULT_BUDGET_USD
@@ -40,7 +41,7 @@ export default async function NewAnalysisPage() {
       </h1>
       <p className="m-0 mb-6 max-w-[70ch] text-muted">{t.newIntro}</p>
       <div className="rounded-[var(--r-panel)] border border-line bg-surface px-[18px] py-5 max-[430px]:px-3">
-        <UploadForm text={t.upload} locale={lang === 'en' ? 'en-AU' : 'ko-KR'} defaultBudgetUsd={defaultBudgetUsd} />
+        <UploadForm text={t.upload} scopeText={messages.paintScope} locale={lang === 'en' ? 'en-AU' : 'ko-KR'} defaultBudgetUsd={defaultBudgetUsd} />
       </div>
     </div>
   )

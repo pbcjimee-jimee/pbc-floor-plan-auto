@@ -6,8 +6,9 @@ import {
   editableLevels,
   editableOpenings,
   editableRooms,
+  extMaterialLevels,
   setCeilingHeight,
-  setLevelExtFinish,
+  setExtFinish,
   setOpening,
   setRoomFloorRl,
   setRoomName,
@@ -182,20 +183,6 @@ describe('setOpening', () => {
   })
 })
 
-describe('setLevelExtFinish', () => {
-  it('그 층의 extFinish만 바꾼다', () => {
-    const next = setLevelExtFinish(bellaraHouse, 0, 'clad')
-    expect(levelsOf(next)[0]).toEqual({ ...levelsOf(bellaraHouse)[0], extFinish: 'clad' })
-    expectOnly(bellaraHouse, next, 'levels', (_l, i) => i === 0)
-  })
-
-  it('없는 층과 모르는 마감은 거부한다', () => {
-    expect(() => setLevelExtFinish(bellaraHouse, 3, 'clad')).toThrow('층을 찾을 수 없습니다')
-    expect(() => setLevelExtFinish(bellaraHouse, -1, 'clad')).toThrow()
-    expect(() => setLevelExtFinish(bellaraHouse, 0, 'stone' as 'clad')).toThrow('외벽 마감')
-  })
-})
-
 describe('editableLevels·editableRooms·editableOpenings', () => {
   it.each([
     ['houses/bellara/house.json', bellaraHouse],
@@ -207,12 +194,13 @@ describe('editableLevels·editableRooms·editableOpenings', () => {
     expect(levels).toHaveLength(levelsOf(house).length)
     expect(rooms).toHaveLength(roomsOf(house).length)
     expect(openings).toHaveLength(openingsOf(house).length)
-    expect(levels.every((l) => l.extFinish === 'clad' || l.extFinish === 'render')).toBe(true)
+    expect(extMaterialLevels(house).every((l) => l.extFinish !== null)).toBe(true)
     expect(openings.every((o) => o.kind !== null)).toBe(true)
   })
 
   it('저장된 값을 그대로 준다', () => {
-    expect(editableLevels(bellaraHouse)[2]).toEqual({ level: 2, name: { ko: '2층', en: 'Upper' }, extFinish: 'clad' })
+    // 외벽 재료는 extMaterialLevels가 읽는다(editableLevels에는 없다).
+    expect(editableLevels(bellaraHouse)[2]).toEqual({ level: 2, name: { ko: '2층', en: 'Upper' } })
     expect(editableRooms(samplePlan).find((r) => r.id === 'bath')).toMatchObject({ wet: true })
     expect(editableOpenings(samplePlan).find((o) => o.id === 'W1')).toMatchObject({ level: 0, kind: 'window', w: 1.8 })
   })
@@ -225,5 +213,67 @@ describe('editableLevels·editableRooms·editableOpenings', () => {
     expect(editableOpenings({ openings: [{ id: 'W', level: 0, w: 1, h: 1, sill: 0, kind: 'hatch' }] })).toEqual([
       { level: 0, id: 'W', kind: null, w: 1, h: 1, sill: 0 },
     ])
+  })
+})
+
+describe('setExtFinish(외벽 재료, 도장 범위 작업 4)', () => {
+  it('그 층의 extFinish만 재료로 바꾼다(clad·render·brick·other)', () => {
+    for (const finish of ['clad', 'render', 'brick', 'other'] as const) {
+      const next = setExtFinish(bellaraHouse, 1, finish)
+      expect(levelsOf(next)[1]).toEqual({ ...levelsOf(bellaraHouse)[1], extFinish: finish })
+      expectOnly(bellaraHouse, next, 'levels', (_l, i) => i === 1)
+    }
+  })
+
+  it('없는 층·모르는 값·틀린 원본이면 원본을 그대로 돌려준다(던지지 않는다)', () => {
+    expect(setExtFinish(bellaraHouse, 3, 'brick')).toBe(bellaraHouse)
+    expect(setExtFinish(bellaraHouse, -1, 'brick')).toBe(bellaraHouse)
+    expect(setExtFinish(bellaraHouse, 0.5, 'brick')).toBe(bellaraHouse)
+    expect(setExtFinish(bellaraHouse, 0, 'stone' as 'clad')).toBe(bellaraHouse)
+    expect(setExtFinish(null, 0, 'brick')).toBeNull()
+    const noLevels = { meta: {} } as Json
+    expect(setExtFinish(noLevels, 0, 'brick')).toBe(noLevels)
+  })
+
+  it('그 층의 도면 도장 표기(extPaint)는 건드리지 않는다', () => {
+    const house = { levels: [{ extFinish: 'render', extPaint: false }] } as Json
+    expect(levelsOf(setExtFinish(house, 0, 'clad'))[0]).toEqual({ extFinish: 'clad', extPaint: false })
+    const unmarked = { levels: [{ extFinish: 'render' }] } as Json
+    expect(levelsOf(setExtFinish(unmarked, 0, 'brick'))[0]).toEqual({ extFinish: 'brick' })
+  })
+
+  it('그 층의 방위별 재료(extFinishBy)는 건드리지 않는다', () => {
+    const house = { levels: [{ name: { ko: '1층' }, extFinish: 'clad', extFinishBy: { N: 'brick' } }, { extFinish: 'clad' }] } as Json
+    const next = setExtFinish(house, 0, 'render')
+    expect(levelsOf(next)[0]).toEqual({ name: { ko: '1층' }, extFinish: 'render', extFinishBy: { N: 'brick' } })
+    expect(levelsOf(next)[1]).toBe(levelsOf(house)[1])
+  })
+})
+
+describe('extMaterialLevels', () => {
+  it('층마다 재료(모르는 값은 null)와 방위별 재료를 읽는다', () => {
+    const house = {
+      levels: [
+        { name: { ko: '1층', en: 'Ground' }, extFinish: 'brick', extFinishBy: { N: 'render', E: 'stone', S: 3 }, extPaint: true },
+        { extFinish: 'weird', extPaint: 'yes' },
+        'broken',
+        { name: { en: 'Upper' }, extFinish: 'other', extPaint: false },
+      ],
+    }
+    expect(extMaterialLevels(house)).toEqual([
+      { level: 0, name: { ko: '1층', en: 'Ground' }, extFinish: 'brick', by: [{ side: 'N', finish: 'render' }, { side: 'E', finish: null }], paint: true },
+      { level: 1, name: { ko: '', en: '' }, extFinish: null, by: [], paint: null },
+      { level: 3, name: { ko: '', en: 'Upper' }, extFinish: 'other', by: [], paint: false },
+    ])
+    expect(extMaterialLevels(null)).toEqual([])
+  })
+
+  it('도면 도장 표기(extPaint)가 불리언이 아니거나 없으면 paint는 null', () => {
+    const house = { levels: [{ extPaint: true }, { extPaint: false }, {}, { extPaint: 1 }, { extPaint: null }] }
+    expect(extMaterialLevels(house).map((l) => l.paint)).toEqual([true, false, null, null, null])
+  })
+
+  it('Bellara 원본의 층 재료', () => {
+    expect(extMaterialLevels(bellaraHouse).map((l) => l.extFinish)).toEqual(levelsOf(bellaraHouse).map((l) => l.extFinish))
   })
 })

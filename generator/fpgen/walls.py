@@ -64,6 +64,28 @@ def _wline(b, k, axis, p, a, c, h, H):
         b.line(k, b.v(p, h, a), b.v(p, H, c))
 
 
+def _opening_rows(b, l, o, w, h, ext):
+    """개구부 한 개의 목부 줄(가라지 문은 부르지 않는다). 대상은 개구부 ID.
+
+    외벽(ext)이면 실내 면 한 번(doors·entry·win, arch)과 바깥 면 한 번(…Ext, archExt).
+    실내 벽이면 양면 모두 실내 분류에 적는다(면적·아키트레이브 × 2).
+    아키트레이브: 문·현관문 2h + w, 창 2(w + h)."""
+    id, kind = o['id'], o['kind']
+    sides = 1 if ext else 2
+    cat = {'door': 'doors', 'entryDoor': 'entry', 'window': 'win'}[kind]
+    ref = b.refs.get('doors', '')
+    b.record(l, cat, id, w * h * sides, ref=ref, dims=f'{w:.2f} × {h:.2f} × {sides}')
+    if ext:
+        b.record(l, cat + 'Ext', id, w * h, ref=ref, dims=f'{w:.2f} × {h:.2f} × 1')
+    if kind == 'window':
+        trim, how = 2 * (w + h), f'2 × ({w:.2f} + {h:.2f})'
+    else:
+        trim, how = 2 * h + w, f'2 × {h:.2f} + {w:.2f}'
+    b.record(l, 'arch', id, trim * sides, ref=ref, dims=how + ('' if ext else ' × 2'), unit='m')
+    if ext:
+        b.record(l, 'archExt', id, trim, ref=ref, dims=how, unit='m')
+
+
 def _wall(b, l, w, ws):
     S, key = b.S, b.key
     ax, p, a, bb = w['axis'], w['p'], w['a'], w['b']
@@ -117,9 +139,8 @@ def _wall(b, l, w, ws):
         if kind == 'garageDoor':
             for s in range(math.ceil(u), math.floor(U), slat):
                 _wline(b, key(l, 'body', 'slat', id), ax, p + slat_at, s, s, lo, hi)
-        elif kind == 'door':
-            area = (U - u) / S * (hi - lo) * 2
-            b.record(l, 'doors', id, area, ref=b.refs.get('doors', ''), dims=f'{(U - u) / S:.2f} × {hi - lo:.2f} × 2')
+        else:
+            _opening_rows(b, l, o, (U - u) / S, hi - lo, ext)
         # 벽을 관통하는 구멍을 닫는 네 면.
         for pos in [u, U]:
             _wface(b, jamb, 'z' if ax == 'x' else 'x', pos, p - t / 2, p + t / 2, lo, hi)
@@ -144,7 +165,8 @@ def _wall(b, l, w, ws):
             return b.exttop(l, refid, *coord(s)) if outside else b.ceil(l, refid, *coord(s))
 
         room = b.rooms[l].get(id, {})
-        cat = lv['extFinish'] if outside else 'tile' if room.get('wet') else 'walls'
+        # 외벽 바깥면 분류 = 재료(clad·render·brick·other). 방위별 덮어쓰기가 있으면 그 값.
+        cat = ((lv.get('extFinishBy') or {}).get(di) or lv['extFinish']) if outside else 'tile' if room.get('wet') else 'walls'
         obj = ('fac' + di if outside else id)
         mat = cat
         at = p + (-1 if n == 0 else 1) * t / 2
@@ -173,7 +195,7 @@ def _wall(b, l, w, ws):
                     edge = zone['when'].get(ax + c)
                     if edge is not None and A < edge < B:
                         split.add(edge)
-        gross = net = 0
+        gross = net = skirt = 0
         for s, e in spans(split):
             mid = (s + e) / 2
             low = bottom(s + .00001)
@@ -190,7 +212,11 @@ def _wall(b, l, w, ws):
                 net += (e - s) / S * (up - bot + up2 - bot2) / 2
                 off = at + (-.025 if n == 0 else .025)
                 if cat == 'walls' and bot == low and up > bot + .11:
+                    # 걸레받이: 그리는 선과 같은 조건·같은 구간의 벽 방향 길이. 뷰어가 계단 줄눈(같은 joint 묶음)과
+                    # 가려 칠할 수 있게 선과 같은 자리에 바닥부터 0.085 m 띠 면(재질 skirt)도 낸다.
                     _wline(b, key(l, 'body', 'joint', obj), ax, at + (-.02 if n == 0 else .02), s, e, bot + .085, bot2 + .085)
+                    _wface(b, key(l, 'body', 'skirt', obj), ax, at + (-.02 if n == 0 else .02), s, e, bot, bot + .085, bot2, bot2 + .085)
+                    skirt += (e - s) / S
                 if cat == 'clad':
                     for j in range(math.ceil(s / (.4 * S)), math.ceil(e / (.4 * S))):
                         ss = j * .4 * S
@@ -208,6 +234,10 @@ def _wall(b, l, w, ws):
         b.record(l, cat, obj, net, gross, max(0, gross - net), di, b.refs.get('walls', ''), f'{(B - A) / S:.2f} m × {(gross * S / (B - A)):.2f} m')
         if net > .00001:
             b.rows[-1].update(f0=firstquad, f1=len(b.faces[k]) // 4)
+        # 걸레받이 줄은 벽 줄(f0·f1을 붙인 줄) 뒤에 적는다.
+        length = (B - A) / S
+        b.record(l, 'skirt', obj, skirt, length, max(0, length - skirt), ref=b.refs.get('walls', ''),
+                 dims=f'{length:.2f} m − {max(0, length - skirt):.2f} m', unit='m')
     # 위가 열린 보기에서 보이는 벽 윗면.
     owner = next(i for i in ids if i)
     for pos in [a, bb]:

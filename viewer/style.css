@@ -43,3 +43,14 @@
 @media(max-width:400px){.brand{font-size:15px;letter-spacing:-.5px;gap:6px}.brand svg{width:24px;height:24px}}
 @media(max-width:380px){.brand{font-size:13px;line-height:1.08;white-space:normal;max-width:106px}}
 .utilities .lang{white-space:nowrap;flex-shrink:0}
+/* 도장 범위(작업 3): 길이 합계 줄, 요약의 묶음 제목·개수, "도면에서 찾지 못함" 표시, 물량표 묶음 제목 줄, 옵션 항목 단위. 색은 위에 있는 값만 쓴다. */
+.total-len{font-size:13px;color:var(--muted);margin:2px 0 6px}
+.total-len b{font-size:17px;color:var(--deep);font-weight:650}
+.measure-group{margin:14px 0 2px;font-size:11px;font-weight:650;letter-spacing:.04em;color:var(--muted)}
+.measure-group:first-child{margin-top:0}
+.measure-row small.count{color:var(--muted);font-size:11px;font-weight:600}
+.tag-miss{display:inline-block;margin-left:6px;padding:1px 5px;border:1px dashed var(--orange);border-radius:3px;font-size:11px;font-weight:600;line-height:1.5;color:var(--orange);white-space:nowrap;vertical-align:middle}
+.quote-sheet .grp-row th,.audit-table .grp-row th{padding:14px 6px 6px;font-size:11px;font-weight:650;letter-spacing:.04em;color:var(--muted);text-align:left}
+.unit-s{margin-left:5px;color:var(--muted);font-size:12px}
+/* 좁은 화면: 왼쪽 칸(합계·길이 합계·설명)은 위에 붙이고, 긴 요약 목록 옆의 남는 높이는 마지막 빈 줄(1fr)이 받는다. */
+@media(max-width:735px){.inspector{grid-template-rows:auto auto auto auto 1fr}.measure-list{grid-row:2/6}.total-len{grid-column:1;align-self:start;margin:0 0 4px}.measure-group{margin-top:10px}}

@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PAINT_CATS, type PaintCat } from '@/lib/houses/paint-scope'
 import { MemoryDb } from './fixtures/analysis/memory-db'
 
 // 분석 Server Action 시험. Supabase는 메모리 DB, 세션은 가짜, 생성기는 vi.fn이다.
@@ -42,6 +43,8 @@ import {
 
 const MODEL = { meta: { id: 'm', title: 't', levels: [] }, rows: [], faces: {}, lines: {}, names: {}, opens: {}, levels: [] }
 const ID = '3f2b8c1e-9a4d-4c2b-8e1f-2a3b4c5d6e7f'
+/** 업로드 화면의 기본값(전부 켬) */
+const SCOPE: PaintCat[] = [...PAINT_CATS]
 
 let db: MemoryDb
 
@@ -62,7 +65,7 @@ beforeEach(() => {
 })
 
 async function uploaded(name = 'plan.pdf', size = 4) {
-  const res = await createAnalysis({ name, size, budgetUsd: 20 })
+  const res = await createAnalysis({ name, size, budgetUsd: 20, scope: SCOPE })
   if (!res.ok) throw new Error(res.error.message)
   db.storage.drawings.set(res.data.uploadPath, { data: new Uint8Array(size) })
   return res.data
@@ -72,7 +75,7 @@ describe('로그인하지 않으면', () => {
   it('여섯 action 모두 DB와 Anthropic을 부르지 않는다', async () => {
     fake.signedIn = false
     const calls = [
-      () => createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20 }),
+      () => createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20, scope: SCOPE }),
       () => startAnalysis(ID),
       () => pollAnalysis(ID),
       () => cancelAnalysis(ID),
@@ -100,14 +103,14 @@ describe('createAnalysis', () => {
     ['a.pdf', 10, 500],
     ['a.pdf', 1.5, 20],
   ])('%s, %d B, $%d를 거부한다(Review Focus 2)', async (name, size, budgetUsd) => {
-    const res = await createAnalysis({ name, size, budgetUsd })
+    const res = await createAnalysis({ name, size, budgetUsd, scope: SCOPE })
     expect(res.ok).toBe(false)
     if (!res.ok) expect(res.error.code).toBe('validation')
     expect(db.tables.analyses).toHaveLength(0)
   })
 
   it('정상 입력에 <id>/<정리된 이름> 경로를 주고 행을 만든다', async () => {
-    const res = await createAnalysis({ name: ' 12 Smith St\u0007 — 평면.PDF ', size: 1234, budgetUsd: 12.5 })
+    const res = await createAnalysis({ name: ' 12 Smith St\u0007 — 평면.PDF ', size: 1234, budgetUsd: 12.5, scope: SCOPE })
     expect(res.ok).toBe(true)
     if (!res.ok) return
     expect(res.data.uploadPath).toBe(`${res.data.id}/12_Smith_St.pdf`)
@@ -122,17 +125,47 @@ describe('createAnalysis', () => {
   })
 
   it('경로 구분자는 없애고, 한글만인 이름은 ASCII 경로로 바꾼다', async () => {
-    const a = await createAnalysis({ name: 'dir/sub\\plan.pdf', size: 1, budgetUsd: 1 })
+    const a = await createAnalysis({ name: 'dir/sub\\plan.pdf', size: 1, budgetUsd: 1, scope: SCOPE })
     expect(a.ok && a.data.uploadPath.endsWith('/dirsubplan.pdf')).toBe(true)
-    const b = await createAnalysis({ name: '우리집.pdf', size: 1, budgetUsd: 100 })
+    const b = await createAnalysis({ name: '우리집.pdf', size: 1, budgetUsd: 100, scope: SCOPE })
     expect(b.ok && b.data.uploadPath.endsWith('/drawing.pdf')).toBe(true)
     if (b.ok) expect(db.row('analyses', b.data.id)?.pdf_name).toBe('우리집.pdf')
+  })
+
+  it.each([
+    ['빈 범위', []],
+    ['모르는 분류', ['walls', 'paint']],
+    ['배열이 아님', 'walls'],
+  ])('도장 범위가 %s이면 scope 칸 오류로 거부하고 행을 만들지 않는다', async (_label, scope) => {
+    const res = await createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20, scope: scope as PaintCat[] })
+    expect(res).toMatchObject({ ok: false, error: { code: 'validation', fields: ['scope'] } })
+    expect(db.tables.analyses).toHaveLength(0)
+  })
+
+  it('도장 범위는 중복을 없애고 정해진 순서로 paint_scope에 저장하고, 화면 값(scope)으로 돌려준다', async () => {
+    const res = await createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20, scope: ['downpipe', 'walls', 'ceil', 'walls'] })
+    if (!res.ok) throw new Error(res.error.message)
+    expect(db.row('analyses', res.data.id)?.paint_scope).toEqual(['ceil', 'walls', 'downpipe'])
+    const view = await getAnalysis(res.data.id)
+    expect(view.ok && view.data.scope).toEqual(['ceil', 'walls', 'downpipe'])
+  })
+})
+
+describe('화면 값의 도장 범위(scope)', () => {
+  it('범위 기능 전의 분석(null), 읽을 수 없는 값, 빈 배열은 null이다', async () => {
+    for (const paint_scope of [null, ['paint'], { walls: true }, []]) {
+      const row = db.addAnalysis({ paint_scope })
+      const view = await getAnalysis(row.id as string)
+      expect(view.ok && view.data.scope).toBeNull()
+    }
+    const list = await listAnalyses()
+    expect(list.ok && list.data.map((v) => v.scope)).toEqual([null, null, null, null])
   })
 })
 
 describe('startAnalysis', () => {
   it('Storage에 파일이 없으면 거부하고 행은 created로 남는다', async () => {
-    const res = await createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20 })
+    const res = await createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20, scope: SCOPE })
     if (!res.ok) throw new Error()
     const started = await startAnalysis(res.data.id)
     expect(started.ok).toBe(false)
@@ -142,7 +175,7 @@ describe('startAnalysis', () => {
   })
 
   it('올린 파일 크기가 다르면 거부한다', async () => {
-    const res = await createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20 })
+    const res = await createAnalysis({ name: 'a.pdf', size: 10, budgetUsd: 20, scope: SCOPE })
     if (!res.ok) throw new Error()
     db.storage.drawings.set(res.data.uploadPath, { data: new Uint8Array(11) })
     expect((await startAnalysis(res.data.id)).ok).toBe(false)
@@ -188,6 +221,9 @@ describe('가짜 분석으로 처음부터 끝까지', () => {
       ],
     })
     expect(view?.houseId).toBe(db.tables.houses[0].id)
+    expect(view?.scope).toEqual(SCOPE)
+    // 업로드 때 고른 범위가 집의 도장 설정으로 옮겨진다
+    expect(db.tables.houses[0].estimate).toEqual({ exclude: [], items: [], scope: SCOPE })
     expect(fake.revalidatePath).toHaveBeenCalledWith('/houses')
 
     // 끝난 뒤에는 Anthropic을 부르지 않는다

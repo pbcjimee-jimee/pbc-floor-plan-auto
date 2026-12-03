@@ -46,7 +46,7 @@ class CompareTest(unittest.TestCase):
         self.assertIn('최종 판정: 통과', text)
         rep = json.loads(out.read_text(encoding='utf-8'))
         self.assertTrue(rep['pass'])
-        for d in list(rep['totals'].values()) + list(rep['clad_faces'].values()):
+        for d in list(rep['totals'].values()) + list(rep['ext_faces'].values()):
             self.assertEqual(d['pct'], 0)
         for row in rep['by_level']:
             for k in compare_house.CATEGORIES:
@@ -148,12 +148,28 @@ class CompareTest(unittest.TestCase):
         ref['levels'][1]['extFinish'] = 'render'
         self.assertEqual(ref, house)
 
-    def test_sample_self_compare_skips_cladding(self):
-        code, text = self.cli(SAMPLE, SAMPLE)
+    def test_ext_total_ignores_material(self):
+        # 외벽 합계는 재료를 합쳐 본다: 렌더 → 클래딩·벽돌로 바꿔도 통과(재료는 정답 파일에 없다).
+        for finish in ('clad', 'brick'):
+            with self.subTest(finish=finish):
+                h = load(BELLARA)
+                for lv in h['levels']:
+                    lv['extFinish'] = finish
+                rep = compare_house.compare(self.write(h), BELLARA)
+                self.assertEqual(rep['totals']['ext']['pct'], 0)
+                self.assertEqual(status(rep)['ext_total'], 'pass')
+        # 렌더 외벽인 시험 집도 외벽 합계를 비교한다.
+        self.assertEqual(status(compare_house.compare(SAMPLE, SAMPLE))['ext_total'], 'pass')
+
+    def test_ext_total_skipped_without_painted_wall_reference(self):
+        h = load(SAMPLE)
+        h['levels'][0]['extFinish'] = 'other'      # 칠하지 않는 마감만 있는 정답
+        path = self.write(h)
+        code, text = self.cli(path, path)
         self.assertEqual(code, 0, text)
-        rep = compare_house.compare(SAMPLE, SAMPLE)
+        rep = compare_house.compare(path, path)
         st = status(rep)
-        self.assertEqual(st.pop('clad_total'), 'skip')
+        self.assertEqual(st.pop('ext_total'), 'skip')
         self.assertEqual(set(st.values()), {'pass'})
         self.assertTrue(rep['pass'])
         self.assertIn('건너뜀', text)

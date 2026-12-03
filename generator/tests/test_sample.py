@@ -52,7 +52,8 @@ class SamplePlanOnly(unittest.TestCase):
 
     def test_generates_interior_only(self):          # Review Focus 2
         m = self.model
-        self.assertEqual({r['c'] for r in m['rows']} - {'walls', 'ceil', 'doors', 'render', 'tile'}, set())
+        interior = {'walls', 'ceil', 'doors', 'render', 'tile', 'win', 'winExt', 'arch', 'archExt', 'skirt'}
+        self.assertEqual({r['c'] for r in m['rows']} - interior, set())     # 지붕·외부 분류(eaves, fascia 등) 없음
         self.assertEqual(m['meta']['has'], {'exterior': False, 'roof': False, 'site': False})
         self.assertFalse([k for k in m['faces'] if k.split('|')[1] in ('roof', 'site', 'foundation')])
 

@@ -1,12 +1,15 @@
 import { z } from 'zod'
+import { PAINT_CATS, scopeSchema } from './paint-scope'
 
-// 집마다 저장하는 도장 설정(houses.estimate): 도장 제외(exclude)와 옵션 항목(items).
+// 집마다 저장하는 도장 설정(houses.estimate): 도장 범위(scope), 도장 제외(exclude)와 옵션 항목(items).
+// scope가 없는 예전 집은 칸 없이 읽고(기본값을 채우지 않는다), 합계는 예전 5개 분류로 낸다(paint-scope.ts의 scopeOf).
 // 뷰어(viewer/)와 장부 합계(lib/houses/ledger.ts)가 같은 규칙으로 쓴다.
 // 단가·횟수·도포율·문짝 산정 방식(rates·coats·spread·doorMode)은 Calculate 브랜치에 있다. 이 앱은 그 칸을 읽지 않고,
 // 예전 집에 남아 있어도 오류 없이 버린다(Zod가 모르는 키를 뺀다). DB 칸 이름은 그대로 estimate다.
 // 서버와 클라이언트 모두에서 쓸 수 있게 server-only를 붙이지 않는다.
 
-export const CATS = ['walls', 'ceil', 'doors', 'clad', 'eaves'] as const
+// 제외 키와 옵션 항목이 받는 분류는 도장 범위의 18개와 같다.
+export const CATS = PAINT_CATS
 export type Cat = (typeof CATS)[number]
 
 const cat = z.enum(CATS)
@@ -31,6 +34,7 @@ const item = z
   .refine((value) => value.name.ko !== '' || value.name.en !== '', { message: '옵션 항목 이름이 비었습니다', path: ['name'] })
 
 export const estimateSchema = z.object({
+  scope: scopeSchema.optional(),
   exclude: z.array(excludeKey).max(5000).default(() => []),
   items: z
     .array(item)

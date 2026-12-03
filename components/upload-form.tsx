@@ -4,12 +4,15 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useId, useRef, useState } from 'react'
 import { cancelAnalysis, createAnalysis, startAnalysis } from '@/lib/actions/analyses'
+import { PAINT_CATS, type PaintCat } from '@/lib/houses/paint-scope'
 import type { Messages } from '@/lib/i18n'
 import { createClient } from '@/lib/supabase/client'
 import { Icon } from './icons'
-import { checkBudget, checkPdfFile, formatBytes, type FileProblem } from './upload-form-check'
+import { PaintScopeFields } from './paint-scope-fields'
+import { checkBudget, checkPdfFile, checkScope, formatBytes, type FileProblem } from './upload-form-check'
 
 // 새 도면 분석 양식(작업 D).
+// 도장 범위(2026-12-04): 칠할 곳을 고른다(기본 전부 켬, 하나 이상). 고른 범위를 createAnalysis에 넘긴다.
 // 흐름: 입력 검사 → createAnalysis → 브라우저에서 Storage(drawings)에 올리기 → startAnalysis → /analyses/<id>로 이동.
 // 단계마다 하는 일을 글자로 알리고(role="status") 그동안 양식을 잠근다.
 // 올리기가 실패하면 그 분석을 cancelAnalysis로 닫고, 고른 파일과 입력을 남긴 채 다시 시도하게 한다.
@@ -18,7 +21,7 @@ import { checkBudget, checkPdfFile, formatBytes, type FileProblem } from './uplo
 export type UploadFormText = Messages['analysis']['upload']
 
 type Phase = 'idle' | 'creating' | 'uploading' | 'starting' | 'moving'
-type Field = 'file' | 'budget' | 'consent'
+type Field = 'file' | 'scope' | 'budget' | 'consent'
 type FormError = { title?: string; message: string; analysisId?: string; kept?: boolean } | null
 
 const buttonBase =
@@ -58,10 +61,13 @@ async function readHeader(file: File): Promise<Uint8Array | null> {
 
 export function UploadForm({
   text,
+  scopeText,
   locale,
   defaultBudgetUsd,
 }: {
   text: UploadFormText
+  /** 도장 범위의 묶음·항목 이름 */
+  scopeText: Messages['paintScope']
   locale: string
   /** 금액 상한 칸에 처음 들어가는 값(설정의 기본 금액 상한) */
   defaultBudgetUsd: number
@@ -70,6 +76,8 @@ export function UploadForm({
   const id = useId()
   const [file, setFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
+  const [scope, setScope] = useState<PaintCat[]>(() => [...PAINT_CATS])
+  const [scopeError, setScopeError] = useState<string | null>(null)
   const [budget, setBudget] = useState(() => String(defaultBudgetUsd))
   const [budgetError, setBudgetError] = useState<string | null>(null)
   const [consent, setConsent] = useState(false)
@@ -79,6 +87,7 @@ export function UploadForm({
   const [error, setError] = useState<FormError>(null)
 
   const fileRef = useRef<HTMLInputElement>(null)
+  const scopeRef = useRef<HTMLInputElement | null>(null)
   const budgetRef = useRef<HTMLInputElement>(null)
   const consentRef = useRef<HTMLInputElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
@@ -89,6 +98,7 @@ export function UploadForm({
     fileHint: `${id}-file-hint`,
     fileError: `${id}-file-error`,
     fileChosen: `${id}-file-chosen`,
+    scopeError: `${id}-scope-error`,
     budget: `${id}-budget`,
     budgetHint: `${id}-budget-hint`,
     budgetError: `${id}-budget-error`,
@@ -99,7 +109,7 @@ export function UploadForm({
   // 검사에 걸리면 고칠 칸(또는 오류 상자)으로 포커스를 옮긴다. 오류 상자는 다음 그림에서 생기므로 한 프레임 뒤에.
   function focusLater(field: Field | 'error') {
     requestAnimationFrame(() => {
-      const target = { file: fileRef, budget: budgetRef, consent: consentRef, error: errorRef }[field].current
+      const target = { file: fileRef, scope: scopeRef, budget: budgetRef, consent: consentRef, error: errorRef }[field].current
       target?.focus()
     })
   }
@@ -121,6 +131,12 @@ export function UploadForm({
       first = 'file'
     } else if (fileError) {
       first = 'file'
+    }
+    if (checkScope(scope)) {
+      setScopeError(text.scopeMissing)
+      first ??= 'scope'
+    } else {
+      setScopeError(null)
     }
     const b = checkBudget(budget)
     if (!b.ok) {
@@ -159,13 +175,14 @@ export function UploadForm({
     setPhase('creating')
     let created: Awaited<ReturnType<typeof createAnalysis>>
     try {
-      created = await createAnalysis({ name: file.name, size: file.size, budgetUsd: b.value })
+      created = await createAnalysis({ name: file.name, size: file.size, budgetUsd: b.value, scope })
     } catch {
       return fail({ message: text.createFailed })
     }
     if (!created.ok) {
       const fields = created.error.fields ?? []
       if (fields.includes('name') || fields.includes('size')) setFileError(fields.includes('size') ? text.fileSize : text.fileName)
+      if (fields.includes('scope')) setScopeError(text.scopeMissing)
       if (fields.includes('budgetUsd')) setBudgetError(text.budgetRangeError)
       return fail({ message: created.error.code === 'validation' ? text.fixFields : created.error.message })
     }
@@ -323,7 +340,32 @@ export function UploadForm({
         ) : null}
       </fieldset>
 
-      {/* 2. 금액 상한 */}
+      {/* 2. 도장 범위(기본 전부 켬, 하나 이상) */}
+      <div className="grid gap-2">
+        <PaintScopeFields
+          value={scope}
+          onChange={(next) => {
+            setScope(next)
+            // 다 끄면 바로 알리고(포커스는 옮기지 않는다), 하나라도 켜면 지운다.
+            setScopeError(checkScope(next) ? text.scopeMissing : null)
+          }}
+          text={scopeText}
+          legend={text.scopeLabel}
+          hint={text.scopeHint}
+          disabled={busy}
+          describedBy={scopeError ? ids.scopeError : undefined}
+          locale={locale}
+          firstInputRef={scopeRef}
+        />
+        {scopeError ? (
+          <p id={ids.scopeError} role="alert" className={fieldError}>
+            <Icon name="alert" size={16} className="mt-[2px] text-[var(--invalid)]" />
+            <span>{scopeError}</span>
+          </p>
+        ) : null}
+      </div>
+
+      {/* 3. 금액 상한 */}
       <div className="grid gap-[6px]">
         <label htmlFor={ids.budget} className="text-[13px] font-semibold text-deep">
           {text.budgetLabel}
@@ -364,7 +406,7 @@ export function UploadForm({
         ) : null}
       </div>
 
-      {/* 3. 전송 알림과 확인 */}
+      {/* 4. 전송 알림과 확인 */}
       <section aria-labelledby={`${ids.notice}-title`} className="grid gap-2 rounded-[var(--r-panel)] border border-line bg-[var(--surface-aside)] px-4 py-3">
         <h2 id={`${ids.notice}-title`} className="m-0 flex items-center gap-2 text-[14px] font-semibold text-deep">
           <Icon name="info" />

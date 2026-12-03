@@ -27,7 +27,8 @@ export default async function AnalysisPage({ params }: Props) {
   await requireUser()
   const { id } = await params
   const lang = await getLang()
-  const t = getMessages(lang).analysis
+  const messages = getMessages(lang)
+  const t = messages.analysis
   const result = await loadAnalysis(id)
   if (!result.ok && (result.error.code === 'not_found' || result.error.code === 'validation')) notFound()
 
@@ -51,6 +52,7 @@ export default async function AnalysisPage({ params }: Props) {
           initial={result.data}
           locale={lang === 'en' ? 'en-AU' : 'ko-KR'}
           text={t.progress}
+          scopeText={messages.paintScope}
         />
       ) : (
         <p

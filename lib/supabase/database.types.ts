@@ -188,6 +188,7 @@ export type Database = {
           updated_at: string
           started_at: string | null
           finished_at: string | null
+          paint_scope: Json | null
         }
         Insert: {
           id?: string
@@ -211,6 +212,7 @@ export type Database = {
           updated_at?: string
           started_at?: string | null
           finished_at?: string | null
+          paint_scope?: Json | null
         }
         Update: {
           id?: string
@@ -234,6 +236,7 @@ export type Database = {
           updated_at?: string
           started_at?: string | null
           finished_at?: string | null
+          paint_scope?: Json | null
         }
         Relationships: [
           {

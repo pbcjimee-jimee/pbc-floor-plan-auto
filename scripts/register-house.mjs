@@ -136,7 +136,11 @@ async function attachPreviews(supabase, houseId, files, sheets) {
   console.log(`[register-house] 미리보기 ${paths.size}/${files.length}장을 올리고 도면 장 ${matched}장에 적었습니다.`)
 }
 
-const CATS = ['walls', 'ceil', 'doors', 'clad', 'eaves']
+// lib/houses/paint-scope.ts의 PAINT_CATS(분류 18개)와 같다.
+const CATS = [
+  'ceil', 'walls', 'entry', 'doors', 'win', 'arch', 'skirt', 'clad', 'render', 'brick',
+  'eaves', 'fascia', 'gutter', 'downpipe', 'entryExt', 'doorsExt', 'winExt', 'archExt',
+]
 
 /**
  * 도장 설정 파일을 읽는다. 앱의 Zod 스키마(lib/houses/estimate.ts)와 같은 규칙으로 items를 확인한다

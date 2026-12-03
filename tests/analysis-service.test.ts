@@ -4,6 +4,7 @@ import { fail, ok } from '@/lib/actions/types'
 import { loadAgentKit } from '@/lib/analysis/config'
 import { createFakeApi } from '@/lib/analysis/fake'
 import { cancel, collect, finishStopped, poll, resume, start, type ServiceContext } from '@/lib/analysis/service'
+import { scopeBrief } from '@/lib/analysis/scope-brief'
 import type { AnalysisApi, AnalysisRow, OutgoingEvent } from '@/lib/analysis/types'
 import { MemoryDb } from './fixtures/analysis/memory-db'
 
@@ -43,8 +44,8 @@ function ctx(): ServiceContext {
   return { supabase: db.client(), api, kit: KIT, generate, now: () => now, sleep: async () => undefined }
 }
 
-function addCreated(name = 'plan.pdf'): AnalysisRow {
-  const row = db.addAnalysis({ pdf_name: name, pdf_path: `p/${name}` })
+function addCreated(name = 'plan.pdf', patch: Record<string, unknown> = {}): AnalysisRow {
+  const row = db.addAnalysis({ pdf_name: name, pdf_path: `p/${name}`, ...patch })
   db.storage.drawings.set(`p/${name}`, { data: new Uint8Array([37, 80, 68, 70]) })
   return row as AnalysisRow
 }
@@ -53,9 +54,15 @@ function current(id: string): AnalysisRow {
   return structuredClone(db.row('analyses', id)) as AnalysisRow
 }
 
+/** 시작 이벤트의 루브릭 글(서비스는 언제나 text 루브릭을 보낸다) */
+function rubricText(outcome: Extract<OutgoingEvent, { type: 'user.define_outcome' }>): string {
+  if (outcome.rubric.type !== 'text') throw new Error('text 루브릭이 아니다')
+  return outcome.rubric.content
+}
+
 /** created → running(가짜 세션) */
-async function started(name = 'plan.pdf'): Promise<AnalysisRow> {
-  return start(ctx(), addCreated(name))
+async function started(name = 'plan.pdf', patch: Record<string, unknown> = {}): Promise<AnalysisRow> {
+  return start(ctx(), addCreated(name, patch))
 }
 
 /** ready가 될 때까지(또는 running이 끝날 때까지) poll */
@@ -106,6 +113,28 @@ describe('start', () => {
     expect(outcome.description).toBe(KIT.session.outcomeDescription)
     expect(outcome.max_iterations).toBe(KIT.session.maxIterations)
     expect(outcome.rubric).toEqual({ type: 'text', content: expect.stringContaining('#') })
+  })
+
+  it('도장 범위가 있으면 user.define_outcome의 설명과 루브릭 끝에 빈 줄을 두고 범위 안내를 붙인다', async () => {
+    await started('plan.pdf', { paint_scope: ['walls', 'downpipe'] })
+    const outcome = api.sendEvents.mock.calls[0][1][0] as Extract<OutgoingEvent, { type: 'user.define_outcome' }>
+    const brief = scopeBrief(['walls', 'downpipe'])
+    expect(outcome.description).toBe(`${KIT.session.outcomeDescription}\n\n${brief}`)
+    expect(rubricText(outcome).endsWith(`\n\n${brief}`)).toBe(true)
+    expect(rubricText(outcome).startsWith('#')).toBe(true) // 원래 루브릭이 앞에 그대로 있다
+  })
+
+  it.each([
+    ['범위 기능 전의 분석(null)', null],
+    ['읽을 수 없는 값', ['paint']],
+    ['빈 배열(DB를 직접 고친 경우)', []],
+  ])('%s이면 설명과 루브릭에 아무것도 붙이지 않는다', async (_label, paint_scope) => {
+    await started('plan.pdf', { paint_scope })
+    const outcome = api.sendEvents.mock.calls[0][1][0] as Extract<OutgoingEvent, { type: 'user.define_outcome' }>
+    expect(outcome.description).toBe(KIT.session.outcomeDescription)
+    // 루브릭 자체(기준 7)에도 "도장 범위"라는 말이 있다. 붙는 안내의 제목으로 본다.
+    expect(rubricText(outcome)).not.toContain('## 도장 범위 (')
+    expect(rubricText(outcome)).not.toContain('고른 항목:')
   })
 
   it('에이전트·환경·키트는 해시가 같으면 다시 만들거나 올리지 않는다(PDF만 올린다)', async () => {
@@ -296,11 +325,29 @@ describe('poll', () => {
 })
 
 describe('collect', () => {
-  async function ready(name = 'plan.pdf') {
-    const res = await pollToEnd(await started(name))
+  async function ready(name = 'plan.pdf', patch: Record<string, unknown> = {}) {
+    const res = await pollToEnd(await started(name, patch))
     expect(res.ready).toBe(true)
     return res.row
   }
+
+  it('분석의 도장 범위를 만든 집의 estimate.scope로 옮긴다(정해진 순서로 정리해서)', async () => {
+    const done = await collect(ctx(), await ready('plan.pdf', { paint_scope: ['walls', 'ceil', 'downpipe'] }))
+    expect(done.status).toBe('done')
+    expect(db.tables.houses[0].estimate).toEqual({ exclude: [], items: [], scope: ['ceil', 'walls', 'downpipe'] })
+  })
+
+  it.each([
+    ['범위 기능 전의 분석(null)', null],
+    ['읽을 수 없는 값', ['paint']],
+    ['빈 배열(DB를 직접 고친 경우)', []],
+  ])('%s이면 집의 estimate에 scope 칸을 두지 않는다(예전 기본 범위로 읽힌다)', async (_label, paint_scope) => {
+    const done = await collect(ctx(), await ready('plan.pdf', { paint_scope }))
+    expect(done.status).toBe('done')
+    const estimate = db.tables.houses[0].estimate
+    expect(estimate).toEqual({ exclude: [], items: [] })
+    expect(estimate).not.toHaveProperty('scope')
+  })
 
   it('집을 만든다: review.items, sheets[].preview, analysis_id, 미리보기 경로', async () => {
     const row = await ready()

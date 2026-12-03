@@ -364,6 +364,32 @@ describe.skipIf(!configured)('RLS 통합 시험(실제 Supabase, service role �
     expect(after.data?.default_budget_cents).toBe(original)
   })
 
+  it('staff는 paint_scope(도장 범위)가 든 분석을 만들고 읽는다. 배열이 아닌 값은 DB가 거부한다', async () => {
+    // 20261204000000_analysis_paint_scope.sql을 적용한 뒤에 돈다.
+    const staff = users.staff.client
+    const created = await staff
+      .from('analyses')
+      .insert({ pdf_path: `rls/${run}/plan.pdf`, pdf_name: 'plan.pdf', pdf_size: 4, budget_cents: 100, paint_scope: ['ceil', 'walls'] })
+      .select('id, paint_scope, created_by')
+      .single()
+    expect(created.error).toBeNull()
+    if (!created.data) throw new Error('분석을 만들지 못했다')
+    try {
+      expect(created.data).toEqual({ id: created.data.id, paint_scope: ['ceil', 'walls'], created_by: users.staff.id })
+      const read = await staff.from('analyses').select('paint_scope').eq('id', created.data.id).single()
+      expect(read.data?.paint_scope).toEqual(['ceil', 'walls'])
+
+      const notArray = await staff
+        .from('analyses')
+        .insert({ pdf_path: `rls/${run}/x.pdf`, pdf_name: 'x.pdf', pdf_size: 4, budget_cents: 100, paint_scope: { walls: true } })
+        .select('id')
+      expect(notArray.error).not.toBeNull()
+    } finally {
+      // 분석은 admin만 지운다.
+      await users.admin.client.from('analyses').delete().eq('id', created.data.id)
+    }
+  })
+
   it('admin은 houses를 지우고, 그 집의 공유 링크도 함께 사라진다', async () => {
     const houseId = await staffHouse('admin-delete')
     const live = await staffShare(houseId)

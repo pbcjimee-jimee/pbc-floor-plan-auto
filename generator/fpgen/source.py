@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 
 KINDS = ('window', 'door', 'entryDoor', 'garageDoor')
+EXT_FINISHES = ('clad', 'render', 'brick', 'other')     # 외벽 재료. 장부 분류·면 재질 이름과 같다
+DIRECTIONS = ('N', 'S', 'E', 'W')
 
 
 class HouseError(ValueError):
@@ -41,6 +43,20 @@ def validate(house):
         for k in ('extWall', 'intWall', 'extFinish', 'extBase', 'planCut'):
             if k not in lv:
                 raise HouseError(f'levels[{i}]에 {k}가 없습니다')
+        if lv['extFinish'] not in EXT_FINISHES:
+            raise HouseError(f'levels[{i}].extFinish {lv["extFinish"]!r}는 {", ".join(EXT_FINISHES)} 중 하나여야 합니다')
+        # extPaint: 도면이 그 층 외벽의 도장을 어떻게 적었는가(참고 값, 수량에 쓰지 않는다).
+        if 'extPaint' in lv and not isinstance(lv['extPaint'], bool):
+            raise HouseError(f'levels[{i}].extPaint {lv["extPaint"]!r}는 true(도장 표기) 또는 false(칠하지 않음 표기)여야 합니다. '
+                             f'표기가 없으면 칸을 빼세요')
+        by = lv.get('extFinishBy')
+        if by is not None:
+            if not isinstance(by, dict):
+                raise HouseError(f'levels[{i}].extFinishBy는 {{방위: 재료}} 객체여야 합니다')
+            for d, v in by.items():
+                if d not in DIRECTIONS or v not in EXT_FINISHES:
+                    raise HouseError(f'levels[{i}].extFinishBy {d!r}: {v!r} — 방위는 {", ".join(DIRECTIONS)}, '
+                                     f'재료는 {", ".join(EXT_FINISHES)} 중 하나여야 합니다')
     roofs = {r.get('id'): r for r in house.get('roofs') or []}
 
     def level_of(kind, id, l):

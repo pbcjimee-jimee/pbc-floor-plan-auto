@@ -67,6 +67,8 @@ def _meta(b):
     sheets = meta.get('sheets') or {}
     issue = meta.get('issue', '')
     return {
+        # gen 2: 도장 범위용 새 분류 줄(entry, win, arch, skirt, fascia 등)이 들어 있다.
+        'gen': 2,
         **{k: meta.get(k, '') for k in ('id', 'title', 'locality', 'issued', 'issue')},
         'issueTag': meta.get('issueTag') or issue, 'issueShort': meta.get('issueShort') or issue,
         'job': _label(meta.get('job'), ''),

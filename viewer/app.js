@@ -3,19 +3,20 @@
 // 표시 모델의 글자는 HTML로 넣기 전에 esc()로 이스케이프한다(textContent·setAttribute로 넣는 곳은 그대로). opts.chrome:false면 머리글·바닥글을 그리지 않는다.
 // opts.estimate를 받았거나 editable:true를 직접 준 호스트(앱·공유 화면)는 "장부 모드"(ledgerMode)다. 도장 제외 키와 옵션 항목을 합계에 반영하고,
 // editable이면 물량표 탭에서 고친다. 단가·금액·페인트 양·문짝 단가 방식은 Calculate 브랜치에 있다(5단계 작업 2).
+// 도장 범위(estimate.scope, 칠하는 분류 목록)가 있으면 그 분류만, 없으면(독립 실행 포함) 예전 5개만 합계·요약·물량표·3D 도장면에 넣는다(scope.js).
 // 약속: docs/superpowers/plans/2026-11-28-stage3-webapp-skeleton.md "뷰어(작업 4)".
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import TEMPLATE from './template.html';
 import {fillTemplate,esc} from './template.mjs';
+import {PAINT_CATS,LEGACY_SCOPE,GROUPS,CAT_NAMES,CAT_COLORS,unitText,groupOf,faceCats,rowIndex,scopeList,paintRows} from './scope.js';
 export function mount(root,M,opts={}){
 // 페이지 전체에 영향을 주는 동작(문서 lang, 창 스크롤)은 단일 HTML(root가 body 바로 아래)일 때만 한다.
 const standalone=root.parentElement===document.body;
 const persist=opts.persist!=='none',editable=opts.editable!==false,chrome=opts.chrome!==false;
 const ledgerMode=!!opts.estimate||opts.editable===true,canEdit=ledgerMode&&editable;
-// 도장 설정(houses.estimate)은 도장 제외(exclude)와 옵션 항목(items)뿐이다. lib/houses/estimate.ts와 같다. 다른 칸은 받아도 버린다.
-const CAT_ORDER=['walls','ceil','doors','clad','eaves'];
-const fullEstimate=e=>{const x=e&&typeof e==='object'?e:{};return {exclude:Array.isArray(x.exclude)?[...x.exclude]:[],items:Array.isArray(x.items)?x.items.map(i=>({...i})):[]}};
+// 도장 설정(houses.estimate)은 도장 제외(exclude), 옵션 항목(items), 도장 범위(scope, 없을 수 있다)다. lib/houses/estimate.ts와 같다. 다른 칸은 받아도 버린다.
+const fullEstimate=e=>{const x=e&&typeof e==='object'?e:{},sc=scopeList(x);return {exclude:Array.isArray(x.exclude)?[...x.exclude]:[],items:Array.isArray(x.items)?x.items.map(i=>({...i})):[],...(sc?{scope:sc}:{})}};
 let estimate=ledgerMode?fullEstimate(opts.estimate):null,dead=false,ro=null,viewTimer=0,lastView='';
 const timers=new Set(),later=(fn,ms)=>{const id=setTimeout(()=>{timers.delete(id);fn()},ms);timers.add(id);return id};
 // chrome:false면 호스트 페이지에 이미 <main>이 있으므로 뷰어 본문은 <div class="vmain">으로 그린다(main 랜드마크는 하나). 모양은 같다.
@@ -28,16 +29,19 @@ const safeSet=(key,val)=>{if(!persist)return;try{localStorage.setItem(key,val)}c
 // 보기 상태: opts.view가 있으면 그것을, 없으면 주소의 쿼리를 읽는다(값은 쿼리와 같은 글자로 맞춘다).
 const view=opts.view,qs=view?{get:k=>view[k]==null||view[k]===false?null:view[k]===true?'1':String(view[k])}:new URLSearchParams(location.search);
 const meta=M.meta,has=meta.has,NL=meta.levels.length,storeKey=k=>'fpa.'+meta.id+'.'+k;
+// 장부 줄은 모두 RW로 읽는다(표시 모델의 rows를 직접 읽지 않는다). 외부 도면이 없는 집의 외벽 재료 줄은 빠져 있다(scope.js paintRows).
+const RW=paintRows(M);
 let en=(qs.get('lang')||safeGet(storeKey('language'),'ko'))==='en';
 const T=(ko,english)=>en?english:ko;
 const L=o=>o?(en?o.en||o.ko:o.ko||o.en)||'':'';
 const sh=s=>s?' · '+s:'';
 const dirNames=()=>({S:T('남측','South'),N:T('북측','North'),W:T('서측','West'),E:T('동측','East')});
 const floors=()=>meta.levels.map((lv,i)=>L(lv)||String(i));
-// 물량표에 나오는 분류. 외부 도면·지붕이 없으면 클래딩·이브스는 빠지지만, 그 분류의 옵션 항목이 있으면 나온다(syncLedger).
-let parts=[];
-const catNames=()=>({walls:T('실내 벽','Interior walls'),ceil:T('실내 천장','Interior ceilings'),doors:T('실내 문짝 양면','Door leaves · both faces'),clad:T('외부 클래딩','External cladding'),eaves:T('이브스 하부','Eaves & soffits'),tile:T('욕실 타일 벽','Tiled bathroom walls'),render:T('컬러 렌더','Through-colour render')});
-const colors={walls:'#c1ae88',ceil:'#91ad92',doors:'#c78e66',clad:'#658274',eaves:'#829faf'};
+// 물량표에 나오는 분류(parts) = 범위에 든 분류. 범위가 없으면(예전 5개) 예전처럼 외부 도면·지붕이 없을 때 클래딩·이브스는 빠지지만
+// 그 분류의 옵션 항목이 있으면 나온다. 범위를 준 집은 고른 분류를 모두 보이고, 도면에 줄이 없으면 "도면에서 찾지 못함"으로 보인다(syncLedger).
+let parts=[],scope=new Set(LEGACY_SCOPE),explicitScope=false;
+const catNames=()=>Object.fromEntries(Object.entries(CAT_NAMES).map(([c,[ko,english]])=>[c,T(ko,english)]));
+const colors=CAT_COLORS;
 const iconPaths={cube:'m12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10',layers:'m3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',list:'M9 5h11M9 12h11M9 19h11M4 5h.1M4 12h.1M4 19h.1',share:'M10 13l5-5M12 5h7v7M19 14v5H5V5h5',lang:'M3 6h11M8 3v3M5 7c1 5 4 8 8 10M12 6c-1 5-4 9-9 12M14 21l4-11 4 11M15 18h6',pin:'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z M14 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',plus:'M12 5v14M5 12h14',minus:'M5 12h14',fit:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',reset:'M4 11a8 8 0 1 1 2 7M4 5v6h6',plan:'M3 3h18v18H3z M12 3v8h9 M3 14h9v7',ruler:'m3 16 13-13 5 5L8 21z M7 12l2 2m1-5 2 2m1-5 2 2',arrow:'M3 12h17M14 6l6 6-6 6',down:'M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4',close:'m5 5 14 14M19 5 5 19',palette:'m4 15 10-10 5 5L9 20H4z M11 8l5 5',rotate:'M3 12a9 6 0 1 1 4 5M3 6v6h6',tag:'M3 12V4h8l10 10-8 8z M7.6 8.6h.01'};
 function ic(id,n=17){return '<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[id]+'"/></svg>'}
 const num=n=>Intl.NumberFormat(en?'en-AU':'ko-KR',{maximumFractionDigits:1,minimumFractionDigits:1}).format(n);
@@ -49,26 +53,37 @@ let mode=['outside','plan','split'].includes(qs.get('mode'))&&(has.exterior||qs.
 if(mode==='plan'&&level<0)level=planLevel;
 let dir=has.exterior&&['N','S','E','W'].includes(qs.get('side'))?qs.get('side'):'';
 let tab=qs.get('tab')==='quote'?'quote':'model',heat=qs.get('paint')==='1',roomLabels=qs.get('labels')!=='0',activeCat='',selected=null;
-// 장부 규칙(lib/houses/ledger.ts와 같다): 장부 줄 + 켜진 옵션 항목 → 층 필터 → 제외 키("층|대상ID|분류", "*|*|분류")를 뺀다.
-// ledger(): 표에 보일 모든 줄(제외 포함), rows(): 합계에 들어가는 줄. 물량 요약·물량표·CSV·산출 근거가 모두 이 둘만 쓴다.
+// 장부 규칙(lib/houses/ledger.ts와 같다): 장부 줄 + 켜진 옵션 항목 → 층 필터 → 범위에 든 분류만 → 제외 키("층|대상ID|분류", "*|*|분류")를 뺀다.
+// ledger(): 표에 보일 모든 줄(범위 밖·제외 포함), rows(): 합계에 들어가는 줄. 물량 요약·물량표·CSV·산출 근거가 모두 이 둘만 쓴다.
 let excl=new Set();
 const exKey=r=>r.l+'|'+r.o+'|'+r.c;
 const isEx=r=>excl.has(exKey(r))||excl.has('*|*|'+r.c);
 const manualRows=()=>(estimate?.items||[]).filter(i=>i.on).map(i=>({l:i.level,c:i.cat,o:i.id,n:Number(i.area)||0,g:Number(i.area)||0,d:0,dim:'—',ref:i.ref||'',item:i}));
-const ledger=(floor=level)=>[...M.rows,...manualRows()].filter(r=>floor===-1||r.l===floor);
-const rows=(floor=level)=>ledger(floor).filter(r=>!isEx(r));
+const ledger=(floor=level)=>[...RW,...manualRows()].filter(r=>floor===-1||r.l===floor);
+const rows=(floor=level)=>ledger(floor).filter(r=>scope.has(r.c)&&!isEx(r));
 const rowName=r=>r.item?(L(r.item.name)||r.o):objName(r.o);
 const sum=(rs,k='n')=>rs.reduce((v,r)=>v+r[k],0);
 const areas=()=>{const rs=rows();return Object.fromEntries(parts.map(c=>[c,sum(rs.filter(r=>r.c===c))]))};
-// 문짝 수: 합계에 들어가는 doors 줄의 서로 다른 "층|대상" 수. 물량표의 문짝 줄에 면적과 함께 보인다.
-const doorCount=()=>new Set(rows().filter(r=>r.c==='doors').map(r=>r.l+'|'+r.o)).size;
+// 총합은 단위별로 따로(m²끼리, m끼리). a는 areas()의 결과.
+const totals=a=>{let m2=0,m=0;for(const [c,v] of Object.entries(a)){if(unitText(c)==='m')m+=v;else m2+=v}return {m2,m}};
+const hasLength=()=>parts.some(c=>unitText(c)==='m');
+// 개수(lib/houses/ledger.ts와 같다): 문 = doors·doorsExt 줄의 서로 다른 "층|대상" 수, 창 = win·winExt, 다운파이프 = 남은 downpipe 줄 수
+// (다운파이프는 대상이 모두 같은 ID일 수 있어 줄로 센다). 분류 한 줄의 개수(catCount)도 같은 방식이다.
+const COUNTED={doors:['doors','doorsExt'],windows:['win','winExt'],downpipes:['downpipe']};
+const pieces=rs=>new Set(rs.map(r=>r.l+'|'+r.o)).size;
+const counts=()=>{const rs=rows();return Object.fromEntries(Object.entries(COUNTED).map(([k,cs])=>{const g=rs.filter(r=>cs.includes(r.c));return [k,k==='downpipes'?g.length:pieces(g)]}))};
+const catCount=c=>{const g=rows().filter(r=>r.c===c);return c==='downpipe'?g.length:['entry','doors','win','entryExt','doorsExt','winExt'].includes(c)?pieces(g):0};
+// 도면에서 찾지 못함: 범위에 든 분류인데 장부 줄도 켜진 옵션 항목도 하나도 없다(모든 층 기준).
+const missing=c=>!RW.some(r=>r.c===c)&&!(estimate?.items||[]).some(i=>i.on&&i.cat===c);
+const missTag=()=>'<span class="tag-miss">'+T('도면에서 찾지 못함','not found on drawings')+'</span>';
 function syncLedger(){excl=new Set(ledgerMode?estimate.exclude:[]);const itemCats=new Set((estimate?.items||[]).map(i=>i.cat));
- parts=CAT_ORDER.filter(c=>['walls','ceil','doors'].includes(c)||(c==='clad'&&has.exterior)||(c==='eaves'&&has.roof)||itemCats.has(c))}
+ const sc=scopeList(estimate);explicitScope=!!sc;scope=new Set(sc||LEGACY_SCOPE);
+ parts=PAINT_CATS.filter(c=>scope.has(c)&&(explicitScope||!['clad','eaves'].includes(c)||(c==='clad'&&has.exterior)||(c==='eaves'&&has.roof)||itemCats.has(c)));
+ if(activeCat&&!parts.includes(activeCat))activeCat=''}
 syncLedger();
 function toast(msg){if(dead)return;$('toast').textContent=msg;clearTimeout(toast.timer);timers.delete(toast.timer);toast.timer=later(()=>$('toast').textContent='',3500)}
 const floorText=()=>level<0?T('전체 층','All floors'):floors()[level];
-const pgroup={ceiling:'ceil',doors:'doors',door:'doors',soffit:'eaves',clad:'clad',walls:'walls'};
-const palette={walls:0xe5dfcb,ceiling:0xfaf7ed,door:0xb89976,clad:0x9caf9e,soffit:0xe2e8d9,render:0xdad0b9,tile:0xc0d1cb,floor:0xcfc6ae,tileFloor:0xa9bcb6,roof:0x9caaa4,fascia:0x545e59,gutter:0x505a55,frame:0x526764,glass:0x89b9c0,canopy:0xbbd6d4,reveal:0x887e6b,metal:0x63716c,garageDoor:0xa58768,entryDoor:0xa0826e,cap:0x9eab98,paving:0xcfcbb9,steps:0xc4b8a2,retaining:0xc2bda8,railGlass:0xbdcfbf,batten:0x92795b,masonry:0xb4a995,land:0xc1c8b4,drive:0xb5b7ac,path:0xd5d1bd,ink:0x445752,slat:0x716451,joint:0x938a75,grout:0x93a7a0,cladline:0x6e8578,roofline:0x798e84};
+const palette={walls:0xe5dfcb,brick:0xb08470,other:0xb9b4a7,skirt:0xe9e4d4,ceiling:0xfaf7ed,door:0xb89976,clad:0x9caf9e,soffit:0xe2e8d9,render:0xdad0b9,tile:0xc0d1cb,floor:0xcfc6ae,tileFloor:0xa9bcb6,roof:0x9caaa4,fascia:0x545e59,gutter:0x505a55,frame:0x526764,glass:0x89b9c0,canopy:0xbbd6d4,reveal:0x887e6b,metal:0x63716c,garageDoor:0xa58768,entryDoor:0xa0826e,cap:0x9eab98,paving:0xcfcbb9,steps:0xc4b8a2,retaining:0xc2bda8,railGlass:0xbdcfbf,batten:0x92795b,masonry:0xb4a995,land:0xc1c8b4,drive:0xb5b7ac,path:0xd5d1bd,ink:0x445752,slat:0x716451,joint:0x938a75,grout:0x93a7a0,cladline:0x6e8578,roofline:0x798e84};
 let renderer,scene,camera,orbit,ray,raf=0,interacted=false,restoreFromLink=true;
 const objects=[],labels=[],vector=new THREE.Vector3(),center=new THREE.Vector3(),cameraDir=new THREE.Vector3(),materials=new Map();
 const roomTags=[];
@@ -91,6 +106,7 @@ function drawScene(){
  const sun=new THREE.DirectionalLight(0xfff8eb,2.0);sun.position.set(3,42,23);sun.target.position.set(9,4,6);scene.add(sun,sun.target);
  sun.castShadow=true;sun.name='sun';Object.assign(sun.shadow.camera,{left:-27,right:27,top:25,bottom:-25,near:1,far:85});sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=0;sun.shadow.bias=-.001;
  const fill=new THREE.DirectionalLight(0xe6f0ff,.60);fill.position.set(-20,12,-18);scene.add(fill);
+ const index=rowIndex(RW);
  for(const [collection,isLine] of [[M.faces,false],[M.lines,true]]){
   for(const [key,vs] of Object.entries(collection)){
    const [ls,grp,mat,obj]=key.split('|');const pos=[];
@@ -100,7 +116,8 @@ function drawScene(){
    const m=material(mat,isLine);
    const mesh=isLine?new THREE.LineSegments(g,m):new THREE.Mesh(g,m);
    mesh.receiveShadow=!isLine;mesh.castShadow=!isLine&&!m.transparent&&['body','roof'].includes(grp)&&!['paving','steps','cap'].includes(mat);
-   mesh.userData={l:Number(ls),grp,mat,obj,m,isLine};objects.push(mesh);scene.add(mesh)
+   // cands: 이 면이 나타낼 수 있는 도장 분류(scope.js faceCats). 도장면 색은 이 가운데 범위에 든 분류로 칠한다.
+   mesh.userData={l:Number(ls),grp,mat,obj,m,isLine,cands:isLine?[]:faceCats({l:Number(ls),grp,mat,obj},index)};objects.push(mesh);scene.add(mesh)
   }
  }
  orbit=new OrbitControls(camera,canvas);orbit.enableDamping=false;orbit.minZoom=.24;orbit.maxZoom=15;orbit.maxPolarAngle=Math.PI*.93;orbit.zoomToCursor=true;orbit.addEventListener('change',requestDraw);
@@ -127,12 +144,17 @@ function updateScene(){if(!renderer)return;
  orbit.enableRotate=mode!=='plan';orbit.mouseButtons.LEFT=mode==='plan'?THREE.MOUSE.PAN:THREE.MOUSE.ROTATE;orbit.touches.ONE=mode==='plan'?THREE.TOUCH.PAN:THREE.TOUCH.ROTATE;
  for(const mesh of objects){
   const d=mesh.userData;
-  mesh.visible=(level===-1||d.l===level)&&(d.grp!=='roof'||mode==='outside'||activeCat==='eaves')&&(d.grp!=='site'||mode==='outside'&&(level===-1||level===0))&&(d.grp!=='foundation'||mode==='outside')&&(d.grp!=='ceil'||activeCat==='ceil');
-  if(activeCat==='eaves'&&mode!=='outside'&&d.grp==='roof'&&d.mat!=='soffit')mesh.visible=false;
+  // 면의 도장 분류: 요약에서 고른 분류(activeCat)가 후보에 있으면 그것, 아니면 후보 가운데 범위에 든 첫 분류. 없으면 칠하지 않는 면.
+  const category=d.cands&&(d.cands.includes(activeCat)?activeCat:d.cands.find(c=>scope.has(c)));
+  const roofCat=ROOF_CATS.includes(activeCat);
+  mesh.visible=(level===-1||d.l===level)&&(d.grp!=='roof'||mode==='outside'||roofCat)&&(d.grp!=='site'||mode==='outside'&&(level===-1||level===0))&&(d.grp!=='foundation'||mode==='outside')&&(d.grp!=='ceil'||activeCat==='ceil');
+  // 지붕 둘레 분류(이브스·페이샤·거터·다운파이프)를 고르면 외관이 아닐 때 지붕에서는 그 분류의 면만 보인다.
+  if(roofCat&&mode!=='outside'&&d.grp==='roof'&&category!==activeCat)mesh.visible=false;
+  // 걸레받이 띠(재질 skirt)는 범위에 걸레받이가 있고 도장면을 켰을(또는 요약에서 걸레받이를 고른) 때만 그린다. 평소에는 벽 아래 joint 선이 나타낸다.
+  if(d.mat==='skirt'&&!(scope.has('skirt')&&(heat||activeCat==='skirt')))mesh.visible=false;
   if(d.grp==='plan')mesh.visible=mode==='plan'&&d.l===level;
   if(mode==='plan'&&d.grp==='body'&&!['steps','paving','railGlass','batten'].includes(d.mat))mesh.visible=false;
   mesh.position.y=split?d.l*2.75:0;mesh.position.x=split?-d.l*3.0:0;
-  const category=pgroup[d.mat];
   const itemPicked=selected&&selected.obj===d.obj&&selected.l===d.l&&selected.mat===d.mat;
   if(!d.isLine&&(itemPicked||((heat||activeCat)&&category))){
    const accent=itemPicked?'#e3a35e':activeCat&&category!==activeCat?'#d4d5c9':colors[category];
@@ -190,22 +212,25 @@ function requestDraw(){if(!raf&&!dead)raf=requestAnimationFrame(()=>{raf=0;if(!r
 function zoom(f){if(!renderer)return;interacted=true;camera.zoom=THREE.MathUtils.clamp(camera.zoom*f,.24,15);camera.updateProjectionMatrix();requestDraw();viewChanged()}
 function pick(e){const r=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera);
  const hit=ray.intersectObjects(objects.filter(a=>a.visible&&!a.userData.isLine),false)[0];if(!hit){select(null);return}
- const d=hit.object.userData,idx=Math.floor(hit.faceIndex/2),face=M.rows.find(r=>r.l===d.l&&r.o===d.obj&&r.c===d.mat&&r.f0<=idx&&idx<r.f1);
+ const d=hit.object.userData,idx=Math.floor(hit.faceIndex/2),face=RW.find(r=>r.l===d.l&&r.o===d.obj&&r.c===d.mat&&r.f0<=idx&&idx<r.f1);
  select({...d,face})}
 function select(d){selected=d;readout();updateScene()}
 function readout(){const el=$('readout');el.hidden=!selected;if(!selected)return;
- const {obj,mat,l}=selected;const op=M.opens[obj];const cat=pgroup[mat]||(mat==='tile'?'tile':mat==='render'?'render':null);
+ const {obj,mat,l}=selected;const op=M.opens[obj];const cands=selected.cands||faceCats({l,grp:selected.grp,mat,obj},rowIndex(RW));
+ // 분류마다 "이름 · 수량 단위"(그 층·그 대상의 장부 줄). 범위 밖 분류는 "범위 밖", 모두 제외된 분류는 "제외"를 붙인다.
+ const qtyOf=cs=>cs.map(c=>{const rs=RW.filter(r=>r.l===l&&r.c===c&&r.o===obj);return rs.length?catNames()[c]+' · '+num(sum(rs))+' '+unitText(c)+(c==='downpipe'&&rs.length>1?' · '+T(rs.length+'개',rs.length+' ea'):'')+(!scope.has(c)&&c!=='tile'&&c!=='other'?' · '+T('범위 밖','not in scope'):rs.every(isEx)?' · '+T('제외','excluded'):''):''}).filter(Boolean).join(' · ');
  let title=objName(obj),sub=floors()[l];
- if(op){const win=op[5]!=='door';title=obj+' · '+(win?T('알루미늄 샷시','Aluminium opening'):T('도어','Door'));sub=op[1].toFixed(2)+' × '+op[2].toFixed(2)+' m · '+(win?T('창대','Sill')+' '+op[3].toFixed(2)+' m':floors()[l])+sh(meta.sheets.schedule)}
- else if(selected.face){const r=selected.face;sub=r.dim+' · '+T('공제 ','less ')+num(r.d)+' m² · '+T('순면적 ','net ')+num(r.n)+' m²'+(isEx(r)?' · '+T('제외','excluded'):'')}
- else if(cat){const rs=M.rows.filter(r=>r.l===l&&r.c===cat&&r.o===obj);if(rs.length)sub=catNames()[cat]+' · '+num(sum(rs))+' m² · '+floors()[l]+(rs.every(isEx)?' · '+T('제외','excluded'):'')}
+ if(op){const win=op[5]!=='door';title=obj+' · '+(win?T('알루미늄 샷시','Aluminium opening'):T('도어','Door'));sub=op[1].toFixed(2)+' × '+op[2].toFixed(2)+' m · '+(win?T('창대','Sill')+' '+op[3].toFixed(2)+' m':floors()[l])+sh(meta.sheets.schedule);const q=qtyOf(cands.filter(c=>scope.has(c)));if(q)sub+=' · '+q}
+ else if(selected.face){const r=selected.face;sub=r.dim+' · '+T('공제 ','less ')+num(r.d)+' m² · '+T('순면적 ','net ')+num(r.n)+' m²'+(!scope.has(r.c)&&PAINT_CATS.includes(r.c)?' · '+T('범위 밖','not in scope'):isEx(r)?' · '+T('제외','excluded'):'')}
+ else if(cands.length&&qtyOf(cands))sub=qtyOf(cands)+' · '+floors()[l];
  else if(M.levels[l][obj]!=null)sub+=' · RL '+M.levels[l][obj].toFixed(2)+' m';
  el.innerHTML='<b>'+esc(title)+'</b><small>'+esc(sub)+'</small><button aria-label="'+T('닫기','Close')+'">'+ic('close',14)+'</button>';el.querySelector('button').onclick=()=>select(null)
 }
 function chooseLevel(l){level=l;if(mode==='plan'&&l<0)mode='split';selected=null;activeCat='';interacted=false;update();frame()}
 function chooseMode(m){mode=m;dir='';if(m==='plan'&&level<0)level=planLevel;selected=null;activeCat='';interacted=false;update();frame()}
 function chooseDir(d){dir=d;mode='outside';selected=null;activeCat='';interacted=false;update();frame();$('stage').scrollIntoView({block:'nearest',behavior:'instant'})}
-function toggleCat(c){activeCat=activeCat===c?'':c;selected=null;update();if(c==='ceil'||c==='eaves')frame()}
+const ROOF_CATS=['eaves','fascia','gutter','downpipe'];
+function toggleCat(c){activeCat=activeCat===c?'':c;selected=null;update();if(c==='ceil'||ROOF_CATS.includes(c))frame()}
 function makeBtn(host,html,fn,cls='',title=''){const b=document.createElement('button');b.type='button';b.innerHTML=html;b.className=cls;if(title){b.title=title;b.setAttribute('aria-label',title)}b.onclick=fn;host.append(b);return b}
 function levelButtons(id){const el=$(id);el.replaceChildren();[T('전체','All'),...floors()].forEach((s,i)=>{const b=makeBtn(el,esc(s),()=>chooseLevel(i-1),'levelbtn '+(level===i-1?'on':''));b.setAttribute('aria-pressed',level===i-1)})}
 function controlsText(){
@@ -232,9 +257,15 @@ function update(){
  $('gesture').textContent=T('드래그 회전 · 두 손가락 이동/확대 · 표면 탭으로 치수 확인','Drag to orbit · Two fingers to pan / zoom · Tap a surface to inspect');
  $('sourceTag').textContent=(dir?meta.sheets.elev?.[dir]:level<0?meta.sheets.planAll:meta.sheets.plan?.[level])||'';
  $('scopeTitle').textContent=T('도장 물량','Paint quantities');$('scopeIcon').innerHTML=ic('ruler',18);
- const a=areas();$('total').innerHTML=num(Object.values(a).reduce((a,b)=>a+b,0))+' <span class="unit">m²</span>';
+ // 총합: 면적(m²) 한 줄, 길이 분류가 범위에 있으면 길이(m) 한 줄을 따로(섞어 더하지 않는다).
+ const a=areas(),tt=totals(a);$('total').innerHTML=num(tt.m2)+' <span class="unit">m²</span>';
+ $('totalLen').hidden=!hasLength();$('totalLen').innerHTML=T('길이 합계','Total length')+' <b class="num">'+num(tt.m)+' m</b>';
  $('scopeLevel').textContent=floorText()+' · '+T('개구부 공제 후 도장 면적','Net paintable surface area');
- $('summary').replaceChildren();for(const c of parts){const b=makeBtn($('summary'),'<i class="sw" style="background:'+colors[c]+'"></i><span>'+catNames()[c]+(excl.has('*|*|'+c)?'<span class="tag-ex">'+T('제외','Excluded')+'</span>':'')+'</span><span class="num">'+num(a[c])+' m²</span>',()=>toggleCat(c),'measure-row '+(activeCat===c?'active':''));b.setAttribute('aria-pressed',activeCat===c)}
+ // 요약: 범위에 든 분류를 묶음 순서로. 이름 · 개수 · 표시(제외/도면에서 찾지 못함) | 수량 단위. 범위를 준 집은 묶음 제목을 사이에 둔다.
+ $('summary').replaceChildren();let lastGroup=null;
+ for(const c of parts){const g=groupOf(c);if(explicitScope&&g!==lastGroup){const h=document.createElement('p');h.className='measure-group';h.textContent=T(g.ko,g.en);$('summary').append(h)}lastGroup=g;
+  const n=catCount(c);
+  const b=makeBtn($('summary'),'<i class="sw" style="background:'+colors[c]+'"></i><span>'+catNames()[c]+(n?'<small class="count"> · '+esc(T(n+'개',n+' ea'))+'</small>':'')+(excl.has('*|*|'+c)?'<span class="tag-ex">'+T('제외','Excluded')+'</span>':'')+(missing(c)?missTag():'')+'</span><span class="num">'+num(a[c])+' '+unitText(c)+'</span>',()=>toggleCat(c),'measure-row '+(activeCat===c?'active':''));b.setAttribute('aria-pressed',activeCat===c)}
  $('noExt').hidden=has.exterior;$('noExt').textContent=T('외부 도면 없음','No exterior drawings');
  $('openQuote').innerHTML=T('물량표 열기','Open quantities')+ic('arrow');$('openQuote').onclick=()=>changeTab('quote');
  $('elevTitle').parentNode.hidden=!has.exterior;$('elevTitle').textContent=T('외벽 4면','Exterior elevations');$('elevs').replaceChildren();

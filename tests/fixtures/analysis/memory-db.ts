@@ -26,6 +26,7 @@ const DEFAULTS: Record<string, () => Row> = {
     updated_by: null,
     started_at: null,
     finished_at: null,
+    paint_scope: null,
   }),
   houses: () => ({ review: { items: [], resolved: {} }, sheets: [], analysis_id: null, locality: null }),
 }

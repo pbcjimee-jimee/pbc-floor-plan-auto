@@ -80,15 +80,13 @@ export function setCeilingHeight(source: Json, roomId: string, height: number): 
   return { ...source, rooms: nextRooms } as Json
 }
 
-// ── 방·개구부·외벽 마감 수정(4단계 작업 E) ─────────────────────────────────
+// ── 방·개구부 수정(4단계 작업 E) ─────────────────────────────────
 // 모두 받은 원본을 바꾸지 않고 새 객체를 돌려준다. 고친 키만 바꾸고 방·개구부·층의 다른 키와 순서는 그대로 둔다.
 // 대상이 없거나 값이 범위 밖이면 오류를 던진다(화면이 먼저 막지만, 함수만으로도 틀린 원본을 만들지 않게).
 // 형상 오류(바닥이 천장보다 높은 방 등)는 생성기가 거부한다.
 
 export const OPENING_KINDS = ['window', 'door', 'entryDoor', 'garageDoor'] as const
 export type OpeningKind = (typeof OPENING_KINDS)[number]
-export const EXT_FINISHES = ['clad', 'render'] as const
-export type ExtFinish = (typeof EXT_FINISHES)[number]
 
 /** 입력칸이 받는 범위 */
 export const EDIT_LIMITS = {
@@ -182,17 +180,62 @@ export function setOpening(source: Json, openingId: string, patch: OpeningPatch)
   return replaceItem(source, 'openings', openingId, '개구부', (opening) => ({ ...opening, ...next }))
 }
 
-/** 층의 외벽 바깥면 분류: clad(도장) 또는 render(도장 제외). */
-export function setLevelExtFinish(source: Json, level: number, finish: ExtFinish): Json {
-  if (!(EXT_FINISHES as readonly string[]).includes(finish)) throw new Error(`외벽 마감이 틀립니다: ${String(finish)}`)
-  if (!isObj(source) || !Array.isArray(source.levels)) throw new Error('집 원본에 levels 목록이 없습니다')
+// ── 외벽 재료(도장 범위, 계획 2026-12-04 작업 4) ──────────────────────────
+// extFinish는 이제 "칠하는가"가 아니라 재료다: clad(클래딩 보드) · render · brick · other(석재처럼 칠하지 않는 마감).
+// 한 층에서 방위마다 다르면 extFinishBy: {"N": "brick"}가 그 방위만 덮어쓴다(docs/house-format.md).
+// extPaint(불리언, 선택)는 도면의 도장 표기다: true = 도장으로 적힘, false = 칠하지 않는 마감으로 적힘, 없음 = 표기 없음.
+// 수량에는 쓰지 않는 참고 값이고, 칠할지는 도장 범위와 물량표의 선택이 정한다. 화면에서 고치지 않는다.
+
+export const EXT_MATERIALS = ['clad', 'render', 'brick', 'other'] as const
+export type ExtMaterial = (typeof EXT_MATERIALS)[number]
+
+function isExtMaterial(value: unknown): value is ExtMaterial {
+  return (EXT_MATERIALS as readonly unknown[]).includes(value)
+}
+
+/**
+ * 층의 외벽 재료를 바꾼 새 집 원본. 그 층의 extFinish만 바꾸고 extFinishBy(방위별 재료)·extPaint(도면 도장 표기)는 건드리지 않는다.
+ * 없는 층, 모르는 재료, 형식이 틀린 원본이면 받은 원본을 그대로 돌려준다(던지지 않는다).
+ */
+export function setExtFinish(source: Json, level: number, finish: ExtMaterial): Json {
+  if (!isExtMaterial(finish) || !isObj(source) || !Array.isArray(source.levels)) return source
   const levels = source.levels as unknown[]
-  if (!Number.isInteger(level) || level < 0 || level >= levels.length || !isObj(levels[level])) {
-    throw new Error(`층을 찾을 수 없습니다: ${level}`)
-  }
+  if (!Number.isInteger(level) || level < 0 || level >= levels.length || !isObj(levels[level])) return source
   const next = [...levels]
   next[level] = { ...(levels[level] as Obj), extFinish: finish }
   return { ...source, levels: next } as Json
+}
+
+export type ExtMaterialLevel = {
+  level: number
+  name: { ko: string; en: string }
+  /** 모르는 값이면 null */
+  extFinish: ExtMaterial | null
+  /** 방위별 재료(저장된 순서). 모르는 재료는 null, 글자가 아닌 값은 뺀다. */
+  by: { side: string; finish: ExtMaterial | null }[]
+  /** 도면의 도장 표기(extPaint). 불리언이 아니거나 없으면 null(표기 없음). */
+  paint: boolean | null
+}
+
+/** 외벽 재료 선택이 그릴 층 목록. 형식이 틀린 층은 건너뛴다. */
+export function extMaterialLevels(source: unknown): ExtMaterialLevel[] {
+  return listOf(source, 'levels').flatMap((raw, level) => {
+    if (!isObj(raw)) return []
+    const by = isObj(raw.extFinishBy)
+      ? Object.entries(raw.extFinishBy).flatMap(([side, value]) =>
+          typeof value === 'string' ? [{ side, finish: isExtMaterial(value) ? value : null }] : [],
+        )
+      : []
+    return [
+      {
+        level,
+        name: nameOf(raw.name),
+        extFinish: isExtMaterial(raw.extFinish) ? raw.extFinish : null,
+        by,
+        paint: typeof raw.extPaint === 'boolean' ? raw.extPaint : null,
+      },
+    ]
+  })
 }
 
 // ── 화면이 그릴 목록(형식이 틀린 항목은 건너뛴다. 던지지 않는다) ──────────────
@@ -213,14 +256,13 @@ function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-export type EditableLevel = { level: number; name: { ko: string; en: string }; extFinish: ExtFinish | null }
+export type EditableLevel = { level: number; name: { ko: string; en: string } }
 
-/** 층 목록. name은 저장된 글자 그대로(없으면 빈 글자), extFinish는 모르는 값이면 null. */
+/** 층 목록. name은 저장된 글자 그대로(없으면 빈 글자). 외벽 재료는 extMaterialLevels가 읽는다. */
 export function editableLevels(source: unknown): EditableLevel[] {
   return listOf(source, 'levels').flatMap((raw, level) => {
     if (!isObj(raw)) return []
-    const finish = (EXT_FINISHES as readonly string[]).includes(String(raw.extFinish)) ? (raw.extFinish as ExtFinish) : null
-    return [{ level, name: nameOf(raw.name), extFinish: finish }]
+    return [{ level, name: nameOf(raw.name) }]
   })
 }
 

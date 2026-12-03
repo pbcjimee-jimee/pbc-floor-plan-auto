@@ -2,6 +2,7 @@
 // 브라우저에서 미리 막는 것이고, 서버가 다시 검사한다(Review Focus 2).
 
 import { MAX_BUDGET_USD, MAX_PDF_BYTES, MIN_BUDGET_USD, sanitizePdfName } from '@/lib/analysis/limits'
+import type { PaintCat } from '@/lib/houses/paint-scope'
 
 export type FileProblem = 'type' | 'name' | 'empty' | 'size'
 
@@ -48,4 +49,9 @@ export function formatBytes(bytes: number, locale: string): string {
   }
   const digits = unit === 0 ? 0 : value < 10 ? 1 : 0
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value)} ${units[unit]}`
+}
+
+/** 도장 범위. 분석을 시작하려면 하나 이상 골라야 한다(서버 createAnalysis도 같은 조건으로 거절한다). */
+export function checkScope(scope: readonly PaintCat[]): 'empty' | null {
+  return scope.length === 0 ? 'empty' : null
 }

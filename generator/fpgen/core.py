@@ -120,10 +120,13 @@ class Builder:
         for a, b, c, d in [(x, z, X, z), (X, z, X, Z), (X, Z, x, Z), (x, Z, x, z)]:
             self.side(k, a, b, c, d, h, H)
 
-    def record(self, l, cat, obj, net, gross=0, deduct=0, sidecode='', ref='', dims=''):
+    def record(self, l, cat, obj, net, gross=0, deduct=0, sidecode='', ref='', dims='', unit=''):
+        """장부 한 줄. unit은 길이 분류에만 'm'을 준다(면적 줄에는 u 칸이 없다)."""
         if net > 0.00001:
             self.rows.append(dict(l=l, c=cat, o=obj, n=round(net, 5), g=round(gross or net, 5), d=round(deduct, 5),
                                   a=sidecode, ref=ref, dim=dims))
+            if unit:
+                self.rows[-1]['u'] = unit
 
     # 방과 높이 규칙
     def which(self, l, x, z):

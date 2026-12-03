@@ -33,6 +33,28 @@ describe('Estimate', () => {
     expect(parsed.ok).toBe(true)
   })
 
+  // 도장 범위(scope). 계획 2026-12-04-paint-scope-selection.md 작업 1.
+  it('scope가 없는 저장값은 scope 칸 없이 읽는다(기본값을 채우지 않는다)', () => {
+    const parsed = parseEstimate({ exclude: ['1|bed1|walls'] })
+    if (!parsed.ok) throw new Error('parse 실패')
+    expect(parsed.data).toEqual({ exclude: ['1|bed1|walls'], items: [] })
+    expect('scope' in parsed.data).toBe(false)
+  })
+
+  it('scope를 받는다(빈 목록도 허용, 중복은 없애고 정리한다)', () => {
+    expect(parseEstimate({ scope: [] })).toEqual({ ok: true, data: { exclude: [], items: [], scope: [] } })
+    expect(parseEstimate({ scope: ['eaves', 'ceil', 'eaves'] })).toEqual({
+      ok: true,
+      data: { exclude: [], items: [], scope: ['ceil', 'eaves'] },
+    })
+  })
+
+  it('제외 키와 옵션 항목이 새 분류(페이샤·거터 등)를 받는다', () => {
+    const items = [{ id: 'f1', name: { ko: '페이샤', en: 'Fascia' }, cat: 'fascia', level: 0, area: 4, on: true }]
+    const parsed = parseEstimate({ exclude: ['0|fascia|gutter', '*|*|downpipe'], items })
+    expect(parsed).toEqual({ ok: true, data: { exclude: ['0|fascia|gutter', '*|*|downpipe'], items } })
+  })
+
   // 예전에 저장된 집에는 단가 칸이 남아 있다. 읽을 때 오류 없이 버린다(값이 이상해도 보지 않는다).
   it.each([
     ['단가·횟수·도포율·문짝 방식', { rates: { walls: 22.5, ceil: null }, doorMode: 'count', coats: { walls: 3 }, spread: 12 }],
@@ -45,7 +67,10 @@ describe('Estimate', () => {
   it.each([
     ['제외 키 모양', { exclude: ['bed1|walls'] }],
     ['제외 키의 모르는 분류', { exclude: ['1|bed1|tile'] }],
+    ['제외 키의 분류 앞부분만 맞음', { exclude: ['1|bed1|wallsX'] }],
     ['옵션 항목의 모르는 분류', { items: [{ id: 'x', name: { ko: 'x', en: 'x' }, cat: 'tile', level: 0, area: 1, on: true }] }],
+    ['범위의 모르는 분류', { scope: ['paint'] }],
+    ['목록이 아닌 범위', { scope: 'walls' }],
     ['옵션 항목의 음수 면적', { items: [{ id: 'x', name: { ko: 'x', en: 'x' }, cat: 'walls', level: 0, area: -1, on: true }] }],
     ['객체가 아님', 'exclude'],
     [

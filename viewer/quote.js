@@ -1,9 +1,11 @@
-// 물량표 탭(도장 면적·산출 근거·CSV·뷰 공유)과 수정 기능(도장 제외·옵션 항목). 단가·금액·페인트 양·문짝 단가 방식은 Calculate 브랜치에 있다.
+// 물량표 탭(도장 수량·산출 근거·CSV·뷰 공유)과 수정 기능(도장 제외·옵션 항목). 단가·금액·페인트 양·문짝 단가 방식은 Calculate 브랜치에 있다.
 // app.js의 mount 안 "@include quote.js" 자리에 들어가 mount의 변수를 함께 쓴다.
-// 합계는 모두 app.js의 rows()·areas()·doorCount()에서 나온다(제외 키와 켜진 옵션 항목을 반영). 산출 근거 표는 ledger()로 모든 줄을 보이고
-// 제외한 줄은 "제외" 글자와 흐린 글자로 표시하되 합계에는 넣지 않는다. 같은 규칙: lib/houses/ledger.ts.
-// 표의 칸은 이미 HTML(이스케이프 끝남)이다. body: [{c:[칸...], x:제외 줄}], foot: [첫 칸 글자, 나머지 HTML...]
-function htable(headers,body,foot,cl='audit-table'){return '<table class="'+cl+'"><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr'+(r.x?' class="is-ex"':'')+'>'+r.c.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody>'+(foot?'<tfoot><tr><th scope="row">'+esc(foot[0])+'</th>'+foot.slice(1).map(t=>'<td>'+t+'</td>').join('')+'</tr></tfoot>':'')+'</table>'}
+// 합계는 모두 app.js의 rows()·areas()·totals()·counts()·catCount()에서 나온다(도장 범위·제외 키·켜진 옵션 항목을 반영). 산출 근거 표는 ledger()로
+// 모든 줄을 보이고 제외한 줄은 "제외" 글자와 흐린 글자로 표시하되 합계에는 넣지 않는다. 같은 규칙: lib/houses/ledger.ts.
+// 수량의 단위는 분류마다 정해져 있다(면적 m², 길이 m: scope.js unitText). m²와 m는 따로 더한다.
+// 표의 칸은 이미 HTML(이스케이프 끝남)이다. body: [{c:[칸...], x:제외 줄} 또는 {h:묶음 제목 글자}], foot: [첫 칸 글자, 나머지 HTML...] 또는 그런 줄의 목록
+function htable(headers,body,foot,cl='audit-table'){const feet=!foot?[]:Array.isArray(foot[0])?foot:[foot];
+ return '<table class="'+cl+'"><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>r.h!=null?'<tr class="grp-row"><th colspan="'+headers.length+'">'+esc(r.h)+'</th></tr>':'<tr'+(r.x?' class="is-ex"':'')+'>'+r.c.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody>'+(feet.length?'<tfoot>'+feet.map(f=>'<tr><th scope="row">'+esc(f[0])+'</th>'+f.slice(1).map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tfoot>':'')+'</table>'}
 // 펼친 산출 근거 구역은 다시 그려도 펼친 채로 둔다.
 const openDetails={};
 function detail(title,html,open=false,key=''){const o=key&&key in openDetails?openDetails[key]:open;return '<details class="audit-item"'+(key?' data-dk="'+key+'"':'')+(o?' open':'')+'><summary'+(key?' data-fk="d-'+key+'"':'')+'>'+esc(title)+'</summary><div class="audit-wrap">'+html+'</div></details>'}
@@ -11,32 +13,38 @@ function groupRows(rs,fn){const m=new Map();for(const r of rs){const k=fn(r);if(
 const namesOfFloor=l=>floors()[l];
 const outnotes=()=>(meta.notes.levels||[]).map(L);
 const noExt=()=>'<p>'+T('외부 도면 없음','No exterior drawings')+'</p>';
-const total=a=>Object.values(a).reduce((x,y)=>x+y,0);
 const countText=n=>T(n+'개',n+' ea');
-// 문짝은 양면 면적과 문짝 수를 함께 보인다.
-const qtyHtml=(c,a)=>num(a[c])+(c==='doors'?'<small class="sub-m2"> · '+esc(countText(doorCount()))+'</small>':'');
+// 문·창·다운파이프는 수량과 개수를 함께 보인다.
+const qtyHtml=(c,a)=>{const n=catCount(c);return num(a[c])+(n?'<small class="sub-m2"> · '+esc(countText(n))+'</small>':'')};
+const scopeOff=()=>'<span class="tag-ex">'+T('도장 범위 밖','Not in paint scope')+'</span>';
 const exTag=whole=>'<span class="tag-ex">'+(whole?T('제외 · 분류 전체','Excluded · whole finish'):T('제외','Excluded'))+'</span>';
 const manualTag=(s=T('수동 입력','Manual entry'))=>'<span class="tag-manual">'+esc(s)+'</span>';
 // 제외 체크. keys는 그 줄들의 제외 키. 모두 포함일 때만 체크된 상태다. 분류 전체가 제외면(그 분류 줄의 체크만) 끈다.
 function incBox(keys,label,inner,catOff=false){const on=keys.every(k=>!excl.has(k));return '<label class="inc"><input type="checkbox" data-keys="'+esc(JSON.stringify(keys))+'" data-fk="x-'+esc(keys.join(','))+'" aria-label="'+esc(label)+'"'+(on&&!catOff?' checked':'')+(catOff?' disabled':'')+'>'+inner+'</label>'}
-function areaSummary(){const a=areas();$('quoteAside').innerHTML='<b>'+T('도장 순면적 합계','Total net paint area')+'</b><strong>'+num(total(a))+' m²</strong><span>'+esc(floorText())+'</span>'}
-// 입력 중(옵션 항목 면적)에는 표를 다시 그리지 않고 숫자만 바꾼다(입력칸과 커서를 그대로 두기 위해).
-function refreshNumbers(){const a=areas();
+// 오른쪽 합계: 면적 합계(m²), 길이 분류가 범위에 있으면 길이 합계(m), 문·창·다운파이프 개수(범위에 든 것만).
+function areaSummary(){const tt=totals(areas()),k=counts(),cs=[];
+ for(const [key,ko,english] of [['doors','문 ','Doors '],['windows','창 ','Windows '],['downpipes','다운파이프 ','Downpipes ']])if(parts.some(c=>COUNTED[key].includes(c)))cs.push(T(ko,english)+countText(k[key]));
+ $('quoteAside').innerHTML='<b>'+T('도장 순면적 합계','Total net paint area')+'</b><strong>'+num(tt.m2)+' m²</strong>'+(hasLength()?'<b>'+T('도장 길이 합계','Total paint length')+'</b><strong>'+num(tt.m)+' m</strong>':'')+(cs.length?'<span>'+esc(cs.join(' · '))+'</span>':'')+'<span>'+esc(floorText())+'</span>'}
+// 입력 중(옵션 항목 수량)에는 표를 다시 그리지 않고 숫자만 바꾼다(입력칸과 커서를 그대로 두기 위해).
+function refreshNumbers(){const a=areas(),tt=totals(a);
  for(const c of parts){const q=$('qty-'+c);if(q)q.innerHTML=qtyHtml(c,a)}
- const fa=$('q-area');if(fa)fa.textContent=num(total(a));
+ const fa=$('q-area');if(fa)fa.textContent=num(tt.m2);const fm=$('q-len');if(fm)fm.textContent=num(tt.m);
  areaSummary();optSum()}
 function quote(){
  $('quoteTitle').textContent=T('도장 물량표','Paint quantities');
  $('quoteView').classList.toggle('ledger-edit',canEdit);
- $('rateHint').textContent=T('개구부를 공제한 도장 순면적입니다.','Net paintable areas after opening deductions.')+(canEdit?T(' 체크를 끄면 그 항목이 모든 합계에서 빠집니다.',' Untick a line to leave it out of every total.'):'');
+ $('rateHint').textContent=T('개구부를 공제한 도장 순면적입니다.','Net paintable areas after opening deductions.')+(hasLength()?T(' 아키트레이브·걸레받이·페이샤·거터·다운파이프는 길이(m)로 따로 더합니다.',' Architraves, skirting, fascia, gutters and downpipes are totalled separately by length (m).'):'')+(canEdit?T(' 체크를 끄면 그 항목이 모든 합계에서 빠집니다.',' Untick a line to leave it out of every total.'):'');
  $('csv').innerHTML=ic('down',16)+T('CSV 저장','Export CSV');$('csv').onclick=exportCSV;
- const a=areas(),cat=catNames();
- const body=parts.map(c=>{const whole=excl.has('*|*|'+c),manual=rows().some(r=>r.item&&r.c===c);
+ // 범위에 든 분류를 묶음 순서로(범위를 준 집은 묶음 제목 줄을 사이에 둔다). 칸: 항목 | 수량(개수) | 단위. 합계는 단위별로 한 줄씩.
+ const a=areas(),cat=catNames(),tt=totals(a),body=[];let lastGroup=null;
+ for(const c of parts){const g=groupOf(c);if(explicitScope&&g!==lastGroup)body.push({h:T(g.ko,g.en)});lastGroup=g;
+  const whole=excl.has('*|*|'+c),manual=rows().some(r=>r.item&&r.c===c);
   let name='<i class="sw" style="background:'+colors[c]+'"></i>'+esc(cat[c]);
   if(canEdit)name=incBox(['*|*|'+c],cat[c]+' · '+T('도장에 포함(모든 층)','include in quantities (all floors)'),name);
-  if(whole)name+=exTag(false);if(manual)name+=manualTag(T('수동 입력 포함','Incl. manual entry'));
-  return {x:whole,c:[name,'<span id="qty-'+c+'">'+qtyHtml(c,a)+'</span>']}});
- $('quoteTable').innerHTML='<div class="scroll-x">'+htable([T('도장 항목','Finish'),T('순면적 m²','Net m²')],body,[T('합계','Total'),'<span id="q-area">'+num(total(a))+'</span>'],'price')+'</div>';
+  if(whole)name+=exTag(false);if(manual)name+=manualTag(T('수동 입력 포함','Incl. manual entry'));if(missing(c))name+=missTag();
+  body.push({x:whole,c:[name,'<span id="qty-'+c+'">'+qtyHtml(c,a)+'</span>',unitText(c)]})}
+ const foot=hasLength()?[[T('합계 · 면적','Total · area'),'<span id="q-area">'+num(tt.m2)+'</span>','m²'],[T('합계 · 길이','Total · length'),'<span id="q-len">'+num(tt.m)+'</span>','m']]:[T('합계','Total'),'<span id="q-area">'+num(tt.m2)+'</span>','m²'];
+ $('quoteTable').innerHTML='<div class="scroll-x">'+htable([T('도장 항목','Finish'),T('수량','Quantity'),T('단위','Unit')],body,foot,'price')+'</div>';
  areaSummary();
  optItems();
  // 지금 펼쳐진 상태를 먼저 읽어 둔다(toggle 이벤트가 오기 전에 다시 그려도 펼친 채로).
@@ -47,25 +55,42 @@ function quote(){
   let first=esc(label);if(canEdit&&g.length)first=incBox(keys,floors()[l]+' · '+label+' · '+T('도장에 포함','include in quantities'),first,whole);if(ledgerMode&&ex)first+=exTag(whole);
   const v=x=>ledgerMode&&ex?'<span class="x-num">'+x+'</span>':x;
   return {x:ledgerMode&&ex,c:[first,v(num(sum(g,eaves?'n':'g'))),eaves?'—':v(num(sum(g,'d'))),v(num(sum(g)))]}};
+ // 외벽 재료(clad·render·brick·other)마다: 범위에 들면 방위별 줄, 아니면 "도장 범위 밖" 한 줄. 이브스는 범위에 들 때만.
+ const WALL_FINISH=['clad','render','brick','other'];
  const exts=fl.map(l=>{const subset=ls.filter(r=>r.l===l&&!r.item);let rr=[];
- if(subset.some(r=>r.c==='clad')){for(const d of ['S','N','W','E']){const g=subset.filter(r=>r.c==='clad'&&r.a===d);rr.push(extRow(dirNames()[d]+' · '+cat.clad,g,l))}}
- else rr.push({c:[esc(cat.render+' · '+T('도장 제외','excluded')),'—','—','0.0']});
- const es=subset.filter(r=>r.c==='eaves');for(const [id,g] of groupRows(es,r=>r.o))rr.push(extRow(objName(id),g,l,true));
- if(!es.length&&has.roof)rr.push({c:[esc(cat.eaves),'—','—','0.0']});
- const inc=subset.filter(r=>(r.c==='clad'||r.c==='eaves')&&!isEx(r));
+ for(const c of WALL_FINISH){const cr=subset.filter(r=>r.c===c);if(!cr.length)continue;
+  if(scope.has(c)){for(const d of ['S','N','W','E'])rr.push(extRow(dirNames()[d]+' · '+cat[c],cr.filter(r=>r.a===d),l))}
+  else rr.push({c:[esc(cat[c]+' · '+T('도장 범위 밖','not in paint scope')),'—','—','0.0']})}
+ if(scope.has('eaves')){const es=subset.filter(r=>r.c==='eaves');for(const [id,g] of groupRows(es,r=>r.o))rr.push(extRow(objName(id),g,l,true));
+ if(!es.length&&has.roof)rr.push({c:[esc(cat.eaves),'—','—','0.0']})}
+ const inc=subset.filter(r=>(WALL_FINISH.includes(r.c)||r.c==='eaves')&&scope.has(r.c)&&!isEx(r));
  return '<h3>'+esc(namesOfFloor(l))+'</h3>'+(outnotes()[l]?'<p>'+esc(outnotes()[l])+'</p>':'')+htable([T('외부 항목','Exterior item'),T('총면적 m²','Gross m²'),T('개구부 m²','Openings m²'),T('도장 m²','Paint m²')],rr,ledgerMode?[T('포함 합계','Included total'),'','',num(sum(inc))]:null)}).join('');
  audit+=detail(T('층별 외부 도장 · 4면 입면','Exterior by floor & elevation'),has.exterior?exts:noExt(),true,'ext');
  // 실별: 벽과 천장을 따로 포함/제외한다.
- const roomCell=(rr,keyLabel,whole)=>{const v=num(sum(rr));if(!rr.length||!ledgerMode)return v;const ex=rr.every(isEx),keys=[...new Set(rr.map(exKey))];
+ const roomCell=(rr,keyLabel,whole,c)=>{if(!scope.has(c))return '—';const v=num(sum(rr));if(!rr.length||!ledgerMode)return v;const ex=rr.every(isEx),keys=[...new Set(rr.map(exKey))];
   const inner=ex?'<span class="x-num">'+v+'</span>':v;return (canEdit?incBox(keys,keyLabel,inner,whole):inner)+(ex?exTag(whole):'')};
  const roomData=[];let incWall=0,incCeil=0;for(const l of fl){for(const id of Object.keys(M.levels[l])){const rr=ls.filter(r=>r.l===l&&r.o===id&&!r.item),wall=rr.filter(r=>r.c==='walls'),ceil=rr.filter(r=>r.c==='ceil'),nm=namesOfFloor(l)+' · '+objName(id);
-  incWall+=sum(wall.filter(r=>!isEx(r)));incCeil+=sum(ceil.filter(r=>!isEx(r)));
-  roomData.push({c:[esc(nm),M.levels[l][id].toFixed(2),num(sum(wall,'g')),num(sum(wall,'d')),roomCell(wall,nm+' · '+T('벽 도장 포함','walls, include in quantities'),excl.has('*|*|walls')),roomCell(ceil,nm+' · '+T('천장 도장 포함','ceiling, include in quantities'),excl.has('*|*|ceil'))]})}}
+  if(scope.has('walls'))incWall+=sum(wall.filter(r=>!isEx(r)));if(scope.has('ceil'))incCeil+=sum(ceil.filter(r=>!isEx(r)));
+  roomData.push({c:[esc(nm),M.levels[l][id].toFixed(2),num(sum(wall,'g')),num(sum(wall,'d')),roomCell(wall,nm+' · '+T('벽 도장 포함','walls, include in quantities'),excl.has('*|*|walls'),'walls'),roomCell(ceil,nm+' · '+T('천장 도장 포함','ceiling, include in quantities'),excl.has('*|*|ceil'),'ceil')]})}}
  audit+=detail(T('실별 벽 · 천장 · 바닥 레벨','Walls, ceilings & floor levels by room'),htable([T('공간','Space'),'RL m',T('벽 총면적','Gross wall'),T('개구부','Openings'),T('도장 벽 m²','Net wall m²'),T('천장 m²','Ceiling m²')],roomData,ledgerMode?[T('포함 합계','Included total'),'','','',num(incWall),num(incCeil)]:null),false,'rooms');
- const doorRows=M.rows.filter(r=>r.c==='doors'),leaves=new Set(doorRows.map(r=>r.o)),ops=Object.entries(M.opens).filter(([id,v])=>level<0||v[0]===level).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
+ // 분류별 줄 표(실내 목부·외부 목부·지붕 둘레). 범위에 든 분류만, 제외 키(층|대상|분류)마다 한 줄: 문·창·아키트레이브는 개구부마다,
+ // 걸레받이는 방마다(벽면 여러 줄을 합친다), 다운파이프는 층마다(대상 ID가 같아 제외 키가 같다). 줄마다 포함 체크. 합계는 단위별로.
+ const catTable=cats=>{const body=[],inc={};
+  for(const c of cats.filter(x=>scope.has(x))){const rs=ls.filter(r=>r.c===c&&!r.item),u=unitText(c);
+   if(!rs.length){if(missing(c))body.push({c:[esc(cat[c])+missTag(),'—','—','0.0',u]});continue}
+   for(const [,g] of groupRows(rs,exKey)){const r=g[0],ex=ledgerMode&&g.every(isEx),whole=excl.has('*|*|'+c),label=cat[c]+' · '+objName(r.o);
+    let first=esc(label);if(canEdit)first=incBox([exKey(r)],floors()[r.l]+' · '+label+' · '+T('도장에 포함','include in quantities'),first,whole);if(ex)first+=exTag(whole);
+    const dim=g.length===1?r.dim:c==='downpipe'?countText(g.length):T(g.length+'개 벽면',g.length+' wall faces');
+    inc[u]=(inc[u]||0)+sum(g.filter(x=>!isEx(x)));
+    body.push({x:ex,c:[first,esc(floors()[r.l]),esc(dim),ex?'<span class="x-num">'+num(sum(g))+'</span>':num(sum(g)),u]})}}
+  const foot=Object.entries(inc).map(([u,v])=>[(ledgerMode?T('포함 합계','Included total'):T('합계','Total'))+' · '+u,'','',num(v),u]);
+  return body.length?htable([T('항목','Item'),T('층','Floor'),T('치수','Dimensions'),T('수량','Quantity'),T('단위','Unit')],body,foot.length?foot:null):'<p>'+T('이 층에는 해당 항목이 없습니다.','None on this floor.')+'</p>'};
+ for(const [k,title,cats] of [['itimber',T('실내 목부','Interior timber'),['entry','doors','win','arch','skirt']],['etimber',T('외부 목부','Exterior timber'),['entryExt','doorsExt','winExt','archExt']],['roofline',T('지붕 둘레 · 페이샤 · 거터 · 다운파이프','Roofline · fascia, gutters & downpipes'),['fascia','gutter','downpipe']]])
+  if(cats.some(c=>scope.has(c)))audit+=detail(title,catTable(cats),false,k);
+ const doorRows=RW.filter(r=>r.c==='doors'),leaves=new Set(doorRows.map(r=>r.o)),ops=Object.entries(M.opens).filter(([id,v])=>level<0||v[0]===level).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
  const doorOff=id=>ledgerMode&&doorRows.filter(r=>r.o===id).every(isEx);
  audit+=detail(T('창호 · 도어 스케줄','Window & door register')+sh(meta.sheets.schedule),htable([T('번호','ID'),T('층','Floor'),T('폭 m','Width m'),T('높이 m','Height m'),T('창대 m','Sill m'),T('문짝 도장 m²','Door paint m²')],ops.map(([id,v])=>{const off=leaves.has(id)&&doorOff(id);return {x:off,c:[esc(id+(meta.scaledOpenings.includes(id)?' *':'')),esc(floors()[v[0]]),v[1].toFixed(2),v[2].toFixed(2),v[3].toFixed(2),leaves.has(id)?(off?'<span class="x-num">'+(v[1]*v[2]*2).toFixed(3)+'</span>'+exTag(false):(v[1]*v[2]*2).toFixed(3)):'—']}})),false,'reg');
- audit+=detail(T('벽 구간별 길이 · 높이 · 공제','Wall lengths, heights & deductions'),'<p>'+T('경사벽 높이는 양 끝의 평균입니다. 동일한 실의 여러 줄은 서로 다른 벽면 구간입니다.','Raked wall heights are averaged between ends. Repeated room names are separate wall-face segments.')+'</p>'+htable([T('면','Face'),T('길이 × 평균 높이','Length × mean height'),T('총면적','Gross m²'),T('공제','Deduct m²'),T('순면적','Net m²')],ls.filter(r=>['clad','walls'].includes(r.c)).map(r=>{const ex=ledgerMode&&isEx(r);return {x:ex,c:[esc(floors()[r.l]+' · '+rowName(r))+(r.item?manualTag():'')+(ex?exTag(excl.has('*|*|'+r.c)):''),esc(r.dim),num(r.g),num(r.d),ex?'<span class="x-num">'+num(r.n)+'</span>':num(r.n)]}})),false,'segs');
+ audit+=detail(T('벽 구간별 길이 · 높이 · 공제','Wall lengths, heights & deductions'),'<p>'+T('경사벽 높이는 양 끝의 평균입니다. 동일한 실의 여러 줄은 서로 다른 벽면 구간입니다.','Raked wall heights are averaged between ends. Repeated room names are separate wall-face segments.')+'</p>'+htable([T('면','Face'),T('길이 × 평균 높이','Length × mean height'),T('총면적','Gross m²'),T('공제','Deduct m²'),T('순면적','Net m²')],ls.filter(r=>['walls','clad','render','brick'].includes(r.c)&&scope.has(r.c)).map(r=>{const ex=ledgerMode&&isEx(r);return {x:ex,c:[esc(floors()[r.l]+' · '+rowName(r))+(r.item?manualTag():'')+(ex?exTag(excl.has('*|*|'+r.c)):''),esc(r.dim),num(r.g),num(r.d),ex?'<span class="x-num">'+num(r.n)+'</span>':num(r.n)]}})),false,'segs');
  const basis=(meta.notes.basis||[]).map(L).filter(Boolean);
  if(basis.length)audit+=detail(T('도면 근거 및 현장 확인 항목','Drawing basis & site checks'),basis.map(p=>'<p>'+esc(p)+'</p>').join(''),false,'basis');
  $('audit').innerHTML=audit;
@@ -74,27 +99,29 @@ function quote(){
 // 옵션 항목(estimate.items): 생성기가 만들지 못하는 면을 사람이 면적과 함께 적은 줄. 켜진 항목만 합계에 더한다.
 // editable이면 켜고 끄기·면적 고치기·더하기·지우기, 아니면 켜진 항목만 읽기 전용으로 보인다. 없으면 구역을 숨긴다.
 let optDraft={name:'',cat:'eaves',level:String(Math.max(0,NL-1)),area:''};
-function optSum(){const el=$('optSum');if(!el)return;const on=(estimate?.items||[]).filter(i=>i.on);el.textContent=T('켜진 항목 ','Items on: ')+on.length+T('개 · ',' · ')+num(on.reduce((s,i)=>s+i.area,0))+' m² · '+T('모든 층','all floors')}
+function optSum(){const el=$('optSum');if(!el)return;const on=(estimate?.items||[]).filter(i=>i.on),len=on.filter(i=>unitText(i.cat)==='m'),area=on.filter(i=>unitText(i.cat)!=='m');
+ el.textContent=T('켜진 항목 ','Items on: ')+on.length+T('개 · ',' · ')+num(area.reduce((s,i)=>s+i.area,0))+' m²'+(len.length?' · '+num(len.reduce((s,i)=>s+i.area,0))+' m':'')+' · '+T('모든 층','all floors')}
 function optItems(){const el=$('optItems');if(!el)return;const items=estimate?.items||[],show=ledgerMode&&(canEdit||items.some(i=>i.on));el.hidden=!show;if(!show){el.innerHTML='';return}
  const list=canEdit?items:items.filter(i=>i.on),cat=catNames();
  const body=list.map(i=>{const nm=esc(L(i.name)||i.id),fk=esc(i.id),cells=[];
   if(canEdit)cells.push('<label class="inc"><input type="checkbox" data-item-on="'+fk+'" data-fk="on-'+fk+'" aria-label="'+nm+' · '+T('도장에 포함','include in quantities')+'"'+(i.on?' checked':'')+'></label>');
   cells.push(nm+manualTag()+(i.on?'':'<span class="tag-ex">'+T('꺼짐','Off')+'</span>'));
-  cells.push(esc(cat[i.cat]||i.cat),esc(floors()[i.level]??String(i.level)));
-  cells.push(canEdit?'<input type="number" min="0" max="100000" step="any" inputmode="decimal" data-item-area="'+fk+'" data-fk="area-'+fk+'" aria-label="'+nm+' · '+T('면적 m²','area m²')+'" value="'+i.area+'">':num(i.area));
+  const u=unitText(i.cat);
+  cells.push(esc(cat[i.cat]||i.cat)+(scope.has(i.cat)?'':scopeOff()),esc(floors()[i.level]??String(i.level)));
+  cells.push(canEdit?'<input type="number" min="0" max="100000" step="any" inputmode="decimal" data-item-area="'+fk+'" data-fk="area-'+fk+'" aria-label="'+nm+' · '+T('수량','quantity')+' '+u+'" value="'+i.area+'"><span class="unit-s">'+u+'</span>':num(i.area)+' '+u);
   cells.push(esc(i.ref||'—'));
   if(canEdit)cells.push('<button type="button" class="secondary" data-item-del="'+fk+'" data-fk="del-'+fk+'" aria-label="'+nm+' · '+T('지우기','remove')+'">'+T('지우기','Remove')+'</button>');
   return {x:!i.on,c:cells}});
- const heads=[...(canEdit?[T('포함','Include')]:[]),T('항목','Item'),T('분류','Finish'),T('층','Floor'),T('면적 m²','Area m²'),T('근거','Basis'),...(canEdit?[T('지우기','Remove')]:[])];
- let html='<h3 id="optTitle">'+T('옵션 항목','Optional items')+'</h3><p class="caption">'+T('생성기가 아직 만들지 못하는 면을 사람이 면적과 함께 적은 줄입니다. 켜진 항목만 해당 분류·층의 합계에 더합니다.','Surfaces the generator cannot measure yet, entered by hand with their area. Only items that are on are added to their finish and floor.')+'</p>';
+ const heads=[...(canEdit?[T('포함','Include')]:[]),T('항목','Item'),T('분류','Finish'),T('층','Floor'),T('수량','Quantity'),T('근거','Basis'),...(canEdit?[T('지우기','Remove')]:[])];
+ let html='<h3 id="optTitle">'+T('옵션 항목','Optional items')+'</h3><p class="caption">'+T('생성기가 아직 만들지 못하는 면을 사람이 수량과 함께 적은 줄입니다. 켜진 항목 가운데 도장 범위에 든 분류만 해당 분류·층의 합계에 더합니다. 수량의 단위는 분류의 단위(m² 또는 m)입니다.','Surfaces the generator cannot measure yet, entered by hand with their quantity. Items that are on and whose finish is in the paint scope are added to that finish and floor. Quantities use the finish unit (m² or m).')+'</p>';
  html+=list.length?'<div class="scroll-x">'+htable(heads,body,null,'audit-table opt-table')+'</div>':'<p class="caption">'+T('옵션 항목이 없습니다.','No optional items yet.')+'</p>';
  html+='<p id="optSum" class="caption"></p>';
  if(canEdit){const d=optDraft;
   html+='<form class="opt-add" id="optForm" novalidate aria-labelledby="optAddTitle"><h4 id="optAddTitle">'+T('새 항목 더하기','Add an item')+'</h4>'
    +'<label>'+T('이름','Name')+'<input type="text" id="optName" data-fk="opt-name" maxlength="200" autocomplete="off" value="'+esc(d.name)+'"></label>'
-   +'<label>'+T('분류','Finish')+'<select id="optCat" data-fk="opt-cat">'+['walls','ceil','doors','clad','eaves'].map(c=>'<option value="'+c+'"'+(d.cat===c?' selected':'')+'>'+esc(cat[c])+'</option>').join('')+'</select></label>'
+   +'<label>'+T('분류','Finish')+'<select id="optCat" data-fk="opt-cat">'+GROUPS.map(g=>'<optgroup label="'+esc(T(g.ko,g.en))+'">'+g.cats.map(c=>'<option value="'+c+'"'+(d.cat===c?' selected':'')+'>'+esc(cat[c]+' ('+unitText(c)+')')+'</option>').join('')+'</optgroup>').join('')+'</select></label>'
    +'<label>'+T('층','Floor')+'<select id="optLevel" data-fk="opt-level">'+floors().map((f,i)=>'<option value="'+i+'"'+(d.level===String(i)?' selected':'')+'>'+esc(f)+'</option>').join('')+'</select></label>'
-   +'<label>'+T('면적 m²','Area m²')+'<input type="number" id="optArea" data-fk="opt-area" min="0" max="100000" step="any" inputmode="decimal" value="'+esc(d.area)+'"></label>'
+   +'<label>'+T('수량(분류의 단위)','Quantity (finish unit)')+'<input type="number" id="optArea" data-fk="opt-area" min="0" max="100000" step="any" inputmode="decimal" value="'+esc(d.area)+'"></label>'
    +'<button type="submit" class="secondary" data-fk="opt-add">'+ic('plus',16)+T('더하기','Add')+'</button></form><p id="optMsg" class="caption" role="status"></p>'}
  el.innerHTML=html;optSum()}
 // 수정 기능의 이벤트. #quoteView 하나에 걸어 두므로 표를 다시 그려도 그대로 동작한다.
@@ -106,7 +133,7 @@ function onLedgerChange(e){const t=e.target;
  if(t.dataset.itemArea)return;
  if(t.id==='optCat')optDraft.cat=t.value;if(t.id==='optLevel')optDraft.level=t.value}
 function onLedgerInput(e){const t=e.target;
- if(t.dataset.itemArea){const v=validNum(t,0,100000);if(v==null){say('optMsg',T('면적은 0~100,000 m² 사이의 숫자로 적어 주세요.','Area must be a number from 0 to 100,000 m².'));return}say('optMsg','');editEstimate({items:estimate.items.map(i=>i.id===t.dataset.itemArea?{...i,area:v}:i)},false);return}
+ if(t.dataset.itemArea){const v=validNum(t,0,100000);if(v==null){say('optMsg',T('수량은 0~100,000 사이의 숫자로 적어 주세요.','Quantity must be a number from 0 to 100,000.'));return}say('optMsg','');editEstimate({items:estimate.items.map(i=>i.id===t.dataset.itemArea?{...i,area:v}:i)},false);return}
  if(t.id==='optName')optDraft.name=t.value;if(t.id==='optArea')optDraft.area=t.value}
 function onLedgerClick(e){const b=e.target.closest?.('[data-item-del]');if(!b)return;const id=b.dataset.itemDel,items=estimate.items,i=items.findIndex(x=>x.id===id);if(i<0)return;
  const next=items[i+1]||items[i-1],name=L(items[i].name)||id;editEstimate({items:items.filter(x=>x.id!==id)},true,next?'del-'+next.id:'opt-name');say('optMsg',T('"'+name+'" 항목을 지웠습니다.','Removed "'+name+'".'))}
@@ -114,16 +141,19 @@ function onLedgerSubmit(e){if(e.target.id!=='optForm')return;e.preventDefault();
  const name=$('optName').value.trim(),area=validNum($('optArea'),0,100000),lv=Number($('optLevel').value),c=$('optCat').value;
  if(!name){$('optName').setAttribute('aria-invalid','true');say('optMsg',T('이름을 적어 주세요.','Enter a name.'));$('optName').focus();return}
  $('optName').removeAttribute('aria-invalid');
- if(area==null){say('optMsg',T('면적은 0~100,000 m² 사이의 숫자로 적어 주세요.','Area must be a number from 0 to 100,000 m².'));$('optArea').focus();return}
+ if(area==null){say('optMsg',T('수량은 0~100,000 사이의 숫자로 적어 주세요.','Quantity must be a number from 0 to 100,000.'));$('optArea').focus();return}
  const id='opt-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
  optDraft={...optDraft,name:'',area:''};
- editEstimate({items:[...estimate.items,{id,name:{ko:name,en:name},cat:['walls','ceil','doors','clad','eaves'].includes(c)?c:'eaves',level:Number.isInteger(lv)&&lv>=0&&lv<NL?lv:0,area,on:true}]},true,'opt-name');
+ editEstimate({items:[...estimate.items,{id,name:{ko:name,en:name},cat:PAINT_CATS.includes(c)?c:'eaves',level:Number.isInteger(lv)&&lv>=0&&lv<NL?lv:0,area,on:true}]},true,'opt-name');
  say('optMsg',T('"'+name+'" 항목을 더했습니다(켜짐).','Added "'+name+'" (on).'))}
-// CSV 글자(물량만). ledgerMode면 제외한 줄은 순면적 0과 "(제외)", 옵션 항목은 "수동 입력"으로 적는다.
-function csvText(){const cat=catNames(),rr=ledgerMode?ledger():rows(),a=areas();let records=[[T('항목','Item'),T('층','Floor'),T('공간/입면','Room/elevation'),T('길이 × 높이','Length × height'),T('총면적 m²','Gross m²'),T('개구부 공제 m²','Deduction m²'),T('도장 순면적 m²','Net paint m²'),T('도면','Drawing')]];
- for(const r of rr){const ex=ledgerMode&&isEx(r),included=parts.includes(r.c)&&!ex;
-  records.push([(cat[r.c]||r.c)+(ex?' '+T('(제외)','(excluded)'):''),floors()[r.l],rowName(r)+(r.item?' · '+T('수동 입력','manual entry'):''),r.dim,r.g.toFixed(4),r.d.toFixed(4),included?r.n.toFixed(4):0,r.ref])}
- records.push([T('도장 순면적 합계','Total net paint area'),floorText(),'','','','',total(a).toFixed(4),meta.issue]);
+// CSV 글자(물량만). 범위에 든 분류의 줄과, 칠하지 않는 외벽·타일 벽 줄(범위 밖이면 순수량 0)을 적는다. 단위 열이 있다.
+// ledgerMode면 제외한 줄은 순수량 0과 "(제외)", 옵션 항목은 "수동 입력"으로 적는다. 합계는 단위별로 한 줄씩.
+const CSV_INFO=['tile','other','clad','render','brick'];
+function csvText(){const cat=catNames(),tt=totals(areas());let records=[[T('항목','Item'),T('층','Floor'),T('공간/입면','Room/elevation'),T('치수','Dimensions'),T('총수량','Gross'),T('개구부 공제','Deduction'),T('도장 순수량','Net paint quantity'),T('단위','Unit'),T('도면','Drawing')]];
+ for(const r of ledger()){if(!scope.has(r.c)&&!CSV_INFO.includes(r.c))continue;const ex=ledgerMode&&isEx(r),included=parts.includes(r.c)&&!ex;
+  records.push([(cat[r.c]||r.c)+(ex?' '+T('(제외)','(excluded)'):''),floors()[r.l],rowName(r)+(r.item?' · '+T('수동 입력','manual entry'):''),r.dim,r.g.toFixed(4),r.d.toFixed(4),included?r.n.toFixed(4):0,unitText(r.c),r.ref])}
+ records.push([T('도장 순면적 합계','Total net paint area'),floorText(),'','','','',tt.m2.toFixed(4),'m²',meta.issue]);
+ if(hasLength())records.push([T('도장 길이 합계','Total paint length'),floorText(),'','','','',tt.m.toFixed(4),'m',meta.issue]);
  return '﻿'+records.map(r=>r.map(s=>'"'+csvSafe(s).replaceAll('"','""')+'"').join(',')).join('\r\n')}
 // 스프레드시트 수식 주입 막기: =, +, -, @(와 탭·CR)로 시작하는 글자 칸은 앞에 작은따옴표를 붙인다. 숫자 칸은 그대로.
 function csvSafe(v){const s=String(v);return typeof v!=='number'&&!/^-?\d+(\.\d+)?$/.test(s)&&/^[=+\-@\t\r]/.test(s)?"'"+s:s}

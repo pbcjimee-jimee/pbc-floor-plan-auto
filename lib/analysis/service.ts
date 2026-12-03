@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { generateModel, type RenderModel } from '@/lib/generator/client'
 import type { Result } from '@/lib/actions/types'
 import { emptyEstimate } from '@/lib/houses/estimate'
+import { scopeSchema, type PaintCat } from '@/lib/houses/paint-scope'
 import { parseReview } from '@/lib/houses/review'
 import { parseSheets } from '@/lib/houses/sheets'
 import type { Database, Json } from '@/lib/supabase/database.types'
@@ -17,6 +18,7 @@ import {
 } from './config'
 import { loadKit, reusableKit, type Kit, type StoredKit } from './kit'
 import { MAX_BUDGET_USD } from './limits'
+import { scopeBrief } from './scope-brief'
 import type { AnalysisApi, AnalysisEvent, AnalysisRow, DbClient, OutgoingEvent } from './types'
 
 // 분석 한 건의 서버 흐름: 시작(start) → 진행 읽기(poll) → 결과 수령(collect), 그리고 멈춤(cancel).
@@ -168,6 +170,16 @@ async function downloadDrawing(ctx: ServiceContext, path: string): Promise<Uint8
 }
 
 /**
+ * 업로드 때 고른 도장 범위(analyses.paint_scope). 범위 기능 전의 분석(null), 읽을 수 없는 값, 빈 배열이면 null이다.
+ * 빈 배열은 createAnalysis가 막지만 DB를 직접 고치면 생길 수 있다. "고른 항목 없음"으로 분석하지 않고 범위 없음으로 다룬다.
+ * null이면 AI 안내도 붙이지 않고, 만든 집은 scope 칸 없이(예전 기본 범위로) 읽힌다.
+ */
+export function analysisScope(row: Pick<AnalysisRow, 'paint_scope'>): PaintCat[] | null {
+  const parsed = scopeSchema.safeParse(row.paint_scope)
+  return parsed.success && parsed.data.length > 0 ? parsed.data : null
+}
+
+/**
  * 세션을 시작한다. created → starting으로 바꾼 요청만 진행한다.
  * 세션을 만들기 전에 실패하면 created로 되돌리고 error를 적는다(다시 시작할 수 있다). 만든 뒤면 failed.
  */
@@ -213,10 +225,15 @@ export async function start(ctx: ServiceContext, row: AnalysisRow): Promise<Anal
 
   try {
     await transition(ctx, row.id, 'starting', { session_id: sessionId })
+    // 도장 범위가 있으면 설명과 루브릭 끝에 빈 줄을 두고 범위 안내를 붙인다(에이전트와 채점자가 같은 범위를 본다).
+    const scope = analysisScope(row)
+    const withScope = (text: string) => (scope ? `${text}
+
+${scopeBrief(scope)}` : text)
     const outcome: OutgoingEvent = {
       type: 'user.define_outcome',
-      description: kit.session.outcomeDescription,
-      rubric: { type: 'text', content: rubric },
+      description: withScope(kit.session.outcomeDescription),
+      rubric: { type: 'text', content: withScope(rubric) },
       max_iterations: kit.session.maxIterations,
     }
     await ctx.api.sendEvents(sessionId, [outcome])
@@ -571,6 +588,7 @@ async function collectFrom(ctx: ServiceContext, row: AnalysisRow, sessionId: str
     })
 
     const meta = houseMetaSchema.safeParse(house.value)
+    const scope = analysisScope(row)
     const title = (meta.success ? meta.data.meta.title?.trim() : '') || row.pdf_name.replace(/\.pdf$/i, '')
     const locality = meta.success ? meta.data.meta.locality?.trim() || null : null
 
@@ -582,7 +600,8 @@ async function collectFrom(ctx: ServiceContext, row: AnalysisRow, sessionId: str
         status: 'draft',
         source: house.value as Json,
         model: model.data as Json,
-        estimate: emptyEstimate() as Json,
+        // 업로드 때 고른 범위를 집으로 옮긴다. 없으면 scope 칸 없이(예전 기본 범위로 읽힌다).
+        estimate: (scope ? { ...emptyEstimate(), scope } : emptyEstimate()) as Json,
         review: { items: review.items, resolved: {} } as Json,
         sheets: sheets as Json,
         analysis_id: row.id,

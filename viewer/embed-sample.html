@@ -5,6 +5,7 @@
     python -m http.server 8790
     http://127.0.0.1:8790/viewer/embed-sample.html?model=../out/bellara-model.json
   주소 옵션: model=<모델 JSON 경로>, persist=none, editable=0, chrome=0(머리글·바닥글 숨김), ledger=1(도장 제외·옵션 항목을 쓰는 장부 모드)
+            scope=all|interior|exterior|none 또는 쉼표로 적은 분류(예: walls,skirt,fascia) — 장부 모드의 도장 범위(estimate.scope). 없으면 범위 없음(예전 5개)
   시험에서 window.sample.remount(opts) / window.sample.handle 을 쓴다.
 -->
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -22,12 +23,21 @@
 import { mount } from '../public/viewer/viewer.js';
 const qs = new URLSearchParams(location.search);
 const root = document.getElementById('viewer');
+// 시험용 도장 범위 묶음(lib/houses/paint-scope.ts의 SCOPE_TREE와 같은 나눔)
+function scopeOpt() {
+  const v = qs.get('scope');
+  if (v === null) return {};
+  const interior = ['ceil', 'walls', 'entry', 'doors', 'win', 'arch', 'skirt'];
+  const exterior = ['clad', 'render', 'brick', 'eaves', 'fascia', 'gutter', 'downpipe', 'entryExt', 'doorsExt', 'winExt', 'archExt'];
+  const presets = { all: [...interior, ...exterior], interior, exterior, none: [] };
+  return { scope: presets[v] ?? v.split(',').filter(Boolean) };
+}
 const model = await (await fetch(qs.get('model') || '../out/bellara-model.json')).json();
 const base = {
   editable: qs.get('editable') !== '0',
   persist: qs.get('persist') === 'none' ? 'none' : 'local',
   chrome: qs.get('chrome') !== '0',
-  ...(qs.get('ledger') === '1' ? { estimate: { exclude: [], items: [] } } : {}),
+  ...(qs.get('ledger') === '1' || qs.has('scope') ? { estimate: { exclude: [], items: [], ...scopeOpt() } } : {}),
 };
 const sample = window.sample = {
   mount, model, root, handle: null, events: { estimate: [], view: [] },

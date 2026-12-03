@@ -21,7 +21,13 @@ sys.path.insert(0, os.environ.get('FPGEN_PATH') or str(Path(__file__).resolve().
 from fpgen import generate  # noqa: E402
 from fpgen.source import HouseError, load_house  # noqa: E402
 
-CATEGORIES = ('walls', 'ceil', 'doors', 'clad', 'eaves', 'render', 'tile')
+# 면적 분류(m²). 외벽은 재료(clad·render·brick·other)가 분류다.
+CATEGORIES = ('walls', 'ceil', 'doors', 'clad', 'eaves', 'render', 'tile', 'brick', 'other',
+              'entry', 'entryExt', 'doorsExt', 'win', 'winExt')
+# 길이 분류(m). 장부 줄에 u: 'm'이 있다. 면적과 섞어 더하지 않는다.
+LENGTHS = ('arch', 'archExt', 'skirt', 'fascia', 'gutter', 'downpipe')
+# levels[].extPaint(도면의 도장 표기, 참고 값). 칠할지는 앱의 도장 범위가 정한다.
+PAINT_NOTE = {True: '도장', False: '칠하지 않음', None: '표기 없음'}
 
 
 def _name(label, fallback):
@@ -49,9 +55,12 @@ def summarize(house, model):
             if o['level'] == l:
                 openings[o['kind']].append(o['id'])
         levels.append({'level': l, 'name': _name(lv.get('name'), str(l)), 'rooms': rooms,
+                       'extFinish': lv['extFinish'], 'extFinishBy': lv.get('extFinishBy') or {},
+                       'extPaint': lv.get('extPaint'),
                        'openings': {k: {'count': len(v), 'ids': v} for k, v in openings.items()}})
     totals = {c: round(_sum(rows, c=c), 2) for c in CATEGORIES}
-    return {'ok': True, 'levels': levels, 'totals': totals, 'warnings': _check(house, rows)}
+    lengths = {c: round(_sum(rows, c=c), 2) for c in LENGTHS}
+    return {'ok': True, 'levels': levels, 'totals': totals, 'lengths': lengths, 'warnings': _check(house, rows)}
 
 
 def _check(house, rows):
@@ -169,6 +178,9 @@ def render(report, path):
     lines = [f'집 원본: {path}', '결과: 통과 (집 원본 오류 없음)', '']
     for lv in report['levels']:
         lines.append(f'[층 {lv["level"]}: {lv["name"]}]')
+        by = ', '.join(f'{d} {v}' for d, v in lv['extFinishBy'].items())
+        paint = PAINT_NOTE[lv['extPaint']]
+        lines.append(f'  외벽 재료: {lv["extFinish"]}{f" ({by})" if by else ""} · 도면의 도장 표기: {paint}')
         # 한글은 글자 폭이 달라 줄이 어긋나므로 이름을 맨 뒤에 둔다.
         lines.append(f'  {"방 ID":<10} {"바닥RL":>7} {"천장m²":>8} {"도장벽m²":>9} {"욕실":<3} 이름')
         for r in lv['rooms']:
@@ -183,6 +195,7 @@ def render(report, path):
             lines.append('  개구부: 없음')
         lines.append('')
     lines.append('분류별 합계 (m²): ' + ', '.join(f'{c} {v:.2f}' for c, v in report['totals'].items()))
+    lines.append('길이 합계 (m): ' + ', '.join(f'{c} {v:.2f}' for c, v in report['lengths'].items()))
     lines.append('')
     if report['warnings']:
         lines.append(f'장부 점검: 경고 {len(report["warnings"])}개')

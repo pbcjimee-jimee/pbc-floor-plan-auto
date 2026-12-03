@@ -11,6 +11,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / 'houses' / 'bellara' / 'baseline-model.json'
 LEGACY = ROOT / 'generator' / 'legacy' / 'model.py'
+# 기준 모델(legacy)에 있는 분류. 기준 모델에는 도장 범위용 새 분류 줄(entry, arch, skirt, fascia 등)이
+# 없으므로 줄은 이 분류만 비교한다. 새 분류 줄은 test_scope_rows.py가 따로 본다.
+LEGACY_CATS = ('walls', 'tile', 'ceil', 'doors', 'clad', 'render', 'eaves')
+# 기준 모델에 없는 새 면 재질. 걸레받이 띠(skirt)는 뷰어가 계단 줄눈과 가려 칠하려고 새로 내는 면이라
+# 기준 모델에 없다. 면·선 비교에서 이 재질의 묶음만 뺀다(줄을 LEGACY_CATS로 거르는 것과 같은 이유).
+# 그 밖의 묶음은 하나라도 다르면 차이로 보고한다.
+NEW_MATS = ('skirt',)
+
+
+def _legacy(groups):
+    """면·선 묶음에서 NEW_MATS 재질을 뺀다. 키는 층|묶음|재질|대상."""
+    return {k: v for k, v in groups.items() if k.split('|')[2] not in NEW_MATS}
 
 
 def baseline():
@@ -58,7 +70,7 @@ def diff_models(a, b, tol=1e-4, ignore=('meta',)):
     for key in sorted((set(a) | set(b)) - set(ignore)):
         if key not in a or key not in b:
             out.append(f'최상위 키 {key}가 한쪽에만 있음')
-    ra, rb = a.get('rows', []), b.get('rows', [])
+    ra, rb = ([r for r in m.get('rows', []) if r['c'] in LEGACY_CATS] for m in (a, b))
     if len(ra) != len(rb):
         out.append(f'rows: 줄 수 {len(ra)} != {len(rb)}')
     for i, (p, q) in enumerate(zip(ra, rb)):
@@ -66,7 +78,7 @@ def diff_models(a, b, tol=1e-4, ignore=('meta',)):
             out.append(f'rows[{i}]: {p} != {q}')
     for kind in ('faces', 'lines'):
         if kind not in ignore:
-            _diff_vertices(kind, a.get(kind, {}), b.get(kind, {}), tol, out)
+            _diff_vertices(kind, _legacy(a.get(kind, {})), _legacy(b.get(kind, {})), tol, out)
     for key in ('names', 'opens', 'levels'):
         if key not in ignore and a.get(key) != b.get(key):
             out.append(f'{key}: 다름')
@@ -85,6 +97,6 @@ def diff_faces(a, b, groups=None, mats=None, tol=1e-4):
     keep = _pick(groups, mats)
     out = []
     for kind in ('faces', 'lines'):
-        _diff_vertices(kind, {k: v for k, v in a[kind].items() if keep(k)},
-                       {k: v for k, v in b[kind].items() if keep(k)}, tol, out)
+        _diff_vertices(kind, {k: v for k, v in _legacy(a[kind]).items() if keep(k)},
+                       {k: v for k, v in _legacy(b[kind]).items() if keep(k)}, tol, out)
     return out

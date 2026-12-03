@@ -26,7 +26,7 @@ import { StatusBadge } from './status-badge'
 import { ViewerHost, type ViewerHandle, type ViewerHostText } from './viewer-host'
 
 // 집 화면의 틀: 집 줄(목록으로, 제목, 상태, 탭, 저장) + 패널 자리 + 뷰어.
-// 패널 자리(위에서부터): reviewPanel(확인할 항목) → notesPanel(내부 메모) → sharePanel(공유 링크) → editPanel(천장고 수정) →
+// 패널 자리(위에서부터): scopePanel(도장 범위, 2026-12-04) → reviewPanel(확인할 항목) → notesPanel(내부 메모) → sharePanel(공유 링크) → editPanel(천장고 수정) →
 // sourcePanel(방·개구부 수정, 4단계 작업 E) → overlayPanel(도면 겹쳐 보기, 4단계 작업 E).
 // 각 자리에는 클라이언트 컴포넌트를 넣고, 편집 상태가 필요하면 useHouseEditor()로 읽고 바꾼다.
 // 확인 표시(review.resolved)도 편집 상태다: 바꾸면 저장 버튼이 켜지고, 저장할 때 resolved id 목록만 보낸다.
@@ -82,7 +82,7 @@ export type HouseEditorContextValue = {
   viewerBox: RefObject<HTMLDivElement | null>
   /** 항목 하나의 확인 표시를 바꾼다(없는 id는 무시). */
   setResolved(id: string, done: boolean): void
-  /** 도장 설정(제외·옵션 항목)을 바꾼다. 뷰어에도 넣는다(뷰어 안에서 바뀐 것은 자동으로 들어온다). */
+  /** 도장 설정(범위·제외·옵션 항목)을 바꾼다. 뷰어에도 넣는다(뷰어 안에서 바뀐 것은 자동으로 들어온다). */
   updateEstimate(estimate: Estimate): void
   /** 고친 집 원본과 previewModel로 만든 모델을 함께 바꾼다. 뷰어는 보기 상태를 이어 다시 올라간다. */
   updateSource(source: Json, model: RenderModel): void
@@ -126,6 +126,7 @@ export function HouseEditor({
   lang,
   text,
   viewerText,
+  scopePanel,
   reviewPanel,
   notesPanel,
   editPanel,
@@ -142,6 +143,8 @@ export function HouseEditor({
   editPanel?: ReactNode
   /** 작업 7: 공유 링크 패널. */
   sharePanel?: ReactNode
+  /** 도장 범위 패널(계획 2026-12-04 작업 4). 맨 위에 놓는다. */
+  scopePanel?: ReactNode
   /** 4단계 작업 C: 확인할 항목 패널. */
   reviewPanel?: ReactNode
   /** 5단계 작업 6: 내부 메모 패널(공유 화면에는 없다). */
@@ -386,8 +389,9 @@ export function HouseEditor({
         ) : null}
       </div>
 
-      {reviewPanel || notesPanel || sharePanel || editPanel || sourcePanel || overlayPanel ? (
+      {scopePanel || reviewPanel || notesPanel || sharePanel || editPanel || sourcePanel || overlayPanel ? (
         <div className="mx-auto grid w-full max-w-[1560px] gap-3 px-[clamp(16px,3.4vw,64px)] pt-3 max-[950px]:px-[18px] max-[430px]:px-[10px]">
+          {scopePanel}
           {reviewPanel}
           {notesPanel}
           {sharePanel}

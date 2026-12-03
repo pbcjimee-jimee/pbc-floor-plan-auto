@@ -71,22 +71,37 @@ def build(b):
                     x0 = j * rib
                     b.addline(l, 'roof', 'roofline', 'roof', x0, z, H(x0, z) + .005, x0, Z, H(x0, Z) + .005)
         # 안쪽 이음매는 지우고, 바깥 가장자리에 페이샤, 낮은 쪽 가장자리에 거터.
+        # 페이샤·거터 길이는 진짜 바깥 가장자리만 모은다(기우는 방향으로 놓인 가장자리는 경사 길이).
+        # 빈 쪽이 이 지붕의 rects 안(위층 방이 덮어 지운 칸)이거나 위층 방 아래(지붕 rects가 위층 벽에서
+        # 끝난 경우, 예: Bellara lower)면 위층 벽과의 접합부(플래싱)라 세지 않는다.
+        # 면은 기준 모델과 같게 그 경계에도 그대로 그린다.
+        fascia = gutter = 0
         for axis, pp, cc in [('x', zz, xx), ('z', xx, zz)]:
             for p in sorted(set(pp)):
                 for a, c in spans(cc):
                     m = (a + c) / 2
-                    q, r = (roofcell(m, p - .02), roofcell(m, p + .02)) if axis == 'x' else (roofcell(p - .02, m), roofcell(p + .02, m))
+                    pq, pr = ((m, p - .02), (m, p + .02)) if axis == 'x' else ((p - .02, m), (p + .02, m))
+                    q, r = roofcell(*pq), roofcell(*pr)
                     if bool(q) == bool(r):
                         continue
+                    empty = pr if q else pq
+                    outer = not (any(inside(*empty, rr) for rr in rects)
+                                 or any(b.which(up, *empty) for up in range(l + 1, len(b.levels))))
                     x, z, X, Z = (a, p, c, p) if axis == 'x' else (p, a, p, c)
                     b.side(key(l, 'roof', 'fascia', 'fascia'), x, z, X, Z, H(x, z) - drop, H(x, z), H(X, Z), H(X, Z) - drop)
+                    edge = (c - a) / S if outer else 0
+                    fascia += edge * math.sqrt(1 + slope ** 2) if axis == along else edge
                     if axis != along and (q if low_plus else r):
+                        gutter += edge
                         if along == 'x':
                             b.box(key(l, 'roof', 'gutter', 'fascia'), x - gut, z, x + gut, Z, H(x, z) - .15, H(x, z) - .035)
                         else:
                             b.box(key(l, 'roof', 'gutter', 'fascia'), x, z - gut, X, z + gut, H(x, z) - .15, H(x, z) - .035)
         for cat, n in areas.items():
             b.record(l, 'eaves', cat, n, ref=b.refs.get('eaves', ''), dims=f'{math.degrees(math.atan(slope)):.1f}°')
+        # 페이샤·거터는 지붕마다 한 줄(길이, m). 대상은 면과 같은 'fascia'.
+        b.record(l, 'fascia', 'fascia', fascia, ref=b.refs.get('eaves', ''), dims=f'{fascia:.2f} m × {drop:.2f} m', unit='m')
+        b.record(l, 'gutter', 'fascia', gutter, ref=b.refs.get('eaves', ''), dims=f'{gutter:.2f} m', unit='m')
     frame = b.unit('skylightFrameUnits', .043)
     for j, s in enumerate(skylights):
         id = b.tag('SK' + str(j + 1), 'Skylight ' + str(j + 1), '천창 ' + str(j + 1))

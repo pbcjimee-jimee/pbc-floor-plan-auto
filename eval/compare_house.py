@@ -21,17 +21,23 @@ sys.path.insert(0, os.environ.get('FPGEN_PATH') or str(Path(__file__).resolve().
 from fpgen import generate  # noqa: E402
 from fpgen.source import load_house  # noqa: E402
 
-CATEGORIES = ('walls', 'ceil', 'doors', 'clad', 'eaves')
+CATEGORIES = ('walls', 'ceil', 'doors', 'clad', 'render', 'brick', 'eaves')
+EXT_CATS = ('clad', 'render', 'brick')   # 외벽 합계 기준. 재료는 정답 파일에 없으므로 재료별로는 채점하지 않는다
 TOTAL_TOL = 3.0     # 내벽·천장 합계 ±%
 ROOM_TOL = 8.0      # 방별 도장 벽(또는 천장) ±%
 ROOM_SHARE = 0.8    # 방별 기준을 맞춰야 하는 정답 방 비율
-CLAD_TOL = 5.0      # 클래딩 합계 ±%
+EXT_TOL = 5.0       # 외벽(클래딩 + 렌더 + 벽돌) 합계 ±%
 MATCH_RATIO = 0.5   # 겹친 넓이 ÷ 작은 방 넓이
 
 
 def _sum(rows, **match):
     """match의 키·값이 모두 같은 줄의 순면적(n) 합."""
     return sum(r['n'] for r in rows if all(r.get(k) == v for k, v in match.items()))
+
+
+def _ext(rows, **match):
+    """외벽 재료(EXT_CATS)를 합친 순면적."""
+    return sum(_sum(rows, c=c, **match) for c in EXT_CATS)
 
 
 def _pct(c, r):
@@ -138,10 +144,11 @@ def compare(cand_path, ref_path, offset=None):
     nc, nr = len(ch['levels']), len(rh['levels'])
 
     totals = {k: _diff(_sum(crow, c=k), _sum(rrow, c=k)) for k in CATEGORIES}
+    totals['ext'] = _diff(_ext(crow), _ext(rrow))
     by_level = [{'level': l, **{k: _diff(_sum(crow, c=k, l=l), _sum(rrow, c=k, l=l)) for k in CATEGORIES}}
                 for l in range(max(nc, nr))]
-    faces = sorted({r['a'] for r in crow + rrow if r['c'] == 'clad'})
-    clad_faces = {a: _diff(_sum(crow, c='clad', a=a), _sum(rrow, c='clad', a=a)) for a in faces}
+    faces = sorted({r['a'] for r in crow + rrow if r['c'] in EXT_CATS})
+    ext_faces = {a: _diff(_ext(crow, a=a), _ext(rrow, a=a)) for a in faces}
 
     ck, cl, cw, cd = _openings(ch)
     rk, rl, rw, rd = _openings(rh)
@@ -192,15 +199,15 @@ def compare(cand_path, ref_path, offset=None):
               f'짝 없는 정답 방 {len(rooms["unmatched_reference"])}개는 미달)'),
         _crit('windows', '창 개수 일치', cw == rw, f'후보 {cw}, 정답 {rw}'),
         _crit('doors', '문 개수 일치', cd == rd, f'후보 {cd}, 정답 {rd}'),
-        _crit('clad_total', f'클래딩 합계 ±{CLAD_TOL:g}%',
-              _within(totals['clad'], CLAD_TOL) if totals['clad']['reference'] > 0 else None,
-              f'{totals["clad"]["pct"]}%' if totals['clad']['reference'] > 0 else '정답에 클래딩 없음'),
+        _crit('ext_total', f'외벽(클래딩 + 렌더 + 벽돌) 합계 ±{EXT_TOL:g}%',
+              _within(totals['ext'], EXT_TOL) if totals['ext']['reference'] > 0 else None,
+              f'{totals["ext"]["pct"]}%' if totals['ext']['reference'] > 0 else '정답에 외벽 면 없음'),
     ]
     return {
         'candidate': str(cand_path), 'reference': str(ref_path),
         'levels': {'candidate': nc, 'reference': nr, 'same': nc == nr},
         'offset': {'dx': round(dx, 4), 'dz': round(dz, 4), 'source': source},
-        'totals': totals, 'by_level': by_level, 'clad_faces': clad_faces, 'openings': openings, 'rooms': rooms,
+        'totals': totals, 'by_level': by_level, 'ext_faces': ext_faces, 'openings': openings, 'rooms': rooms,
         'criteria': criteria, 'pass': all(c['status'] != 'fail' for c in criteria),
     }
 
@@ -234,8 +241,8 @@ def render(rep):
     for row in rep['by_level']:
         out.append(f' 층 {row["level"]}')
         out += [f'  {k:<10} {_fmt(row[k])}' for k in CATEGORIES if row[k]['candidate'] or row[k]['reference']]
-    out += ['', '[클래딩 면별 m²]']
-    out += [f'  {a or "-":<10} {_fmt(d)}' for a, d in rep['clad_faces'].items()] or ['  없음']
+    out += ['', '[외벽 면별 m²] 클래딩 + 렌더 + 벽돌']
+    out += [f'  {a or "-":<10} {_fmt(d)}' for a, d in rep['ext_faces'].items()] or ['  없음']
     op = rep['openings']
     out += ['', '[창·문 개수] (후보 / 정답)',
             f'  창 {op["windows"]["candidate"]} / {op["windows"]["reference"]}, '

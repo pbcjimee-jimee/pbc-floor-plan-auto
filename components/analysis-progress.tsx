@@ -24,6 +24,7 @@ import {
 import type { Messages } from '@/lib/i18n'
 import { BudgetDialog } from './budget-dialog'
 import { Icon } from './icons'
+import { describeScope } from './paint-scope-fields-state'
 import { AnalysisStatusBadge } from './status-badge'
 
 // 분석 진행 화면(작업 D). 서버가 읽은 처음 상태에서 시작해 pollAnalysis를 5초마다 부른다
@@ -33,6 +34,8 @@ import { AnalysisStatusBadge } from './status-badge'
 // 금액 상한에 닿아 멈추면(5단계 작업 7) 선택 창(BudgetDialog)이 열린다: 상한을 올려 계속 진행하거나 현재까지 결과로 마무리한다.
 // 창은 멈춘 것을 알게 된 때(화면을 열었을 때 이미 멈춰 있었거나, 상태를 묻다가 멈춘 것을 봤을 때) 한 번 저절로 열리고,
 // 닫은 뒤에는 화면의 버튼으로 다시 연다.
+//
+// 분석 정보에 업로드 때 고른 도장 범위를 묶음 이름과 항목 이름으로 보인다(범위가 없는 예전 분석은 그 줄을 숨긴다).
 //
 // 행의 error·파일 이름·채점 결과는 고객 PDF나 에이전트에서 온 글자일 수 있다. React 글자로만 그린다.
 // 상태가 바뀔 때만 알림 영역(aria-live="polite")의 글자가 바뀐다. 지난 시간은 매초 바뀌지만 알림 영역 밖이다.
@@ -137,10 +140,13 @@ export function AnalysisProgress({
   initial,
   locale,
   text: t,
+  scopeText,
 }: {
   initial: AnalysisView
   locale: string
   text: AnalysisProgressText
+  /** 도장 범위의 묶음·항목 이름 */
+  scopeText: Messages['paintScope']
 }) {
   const [view, setView] = useState(initial)
   const [pollFailed, setPollFailed] = useState(false)
@@ -311,6 +317,18 @@ export function AnalysisProgress({
               <span className="text-[12px] text-muted">{fill(t.costPercent, { pct })}</span>
             </dd>
           </div>
+          {view.scope ? (
+            <div className="col-span-full grid content-start gap-1">
+              <dt className="text-[12px] font-semibold text-muted">{t.scopeLabel}</dt>
+              <dd className="m-0 grid gap-[2px] text-[14px] leading-[1.5]">
+                {describeScope(view.scope, scopeText).map((line) => (
+                  <p key={line.group} className="m-0">
+                    <span className="font-semibold">{line.group}</span> — {line.items}
+                  </p>
+                ))}
+              </dd>
+            </div>
+          ) : null}
         </dl>
 
         {/* 채점 결과 */}

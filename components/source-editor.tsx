@@ -4,17 +4,14 @@ import { useId, useMemo, useState, useTransition, type KeyboardEvent, type React
 import { previewModel } from '@/lib/actions/houses'
 import {
   EDIT_LIMITS,
-  EXT_FINISHES,
   OPENING_KINDS,
   editableLevels,
   editableOpenings,
   editableRooms,
-  setLevelExtFinish,
   setOpening,
   setRoomFloorRl,
   setRoomName,
   setRoomWet,
-  type ExtFinish,
   type OpeningKind,
   type OpeningPatch,
 } from '@/lib/houses/source-edit'
@@ -24,7 +21,8 @@ import { useHouseEditor } from './house-editor'
 import { Icon } from './icons'
 
 // 방·개구부 수정(4단계 작업 E). HouseEditor의 sourcePanel 자리, 접힌 채로 시작한다.
-// 층마다: 외벽 마감(도장하는 외벽/도장하지 않는 외벽), 방 표(이름 한국어·English, 바닥 RL, 욕실), 창·문 표(종류, 폭·높이·창대).
+// 층마다: 방 표(이름 한국어·English, 바닥 RL, 욕실), 창·문 표(종류, 폭·높이·창대). 방·창호가 없는 층은 보이지 않는다.
+// 외벽 재료는 "도장 범위" 패널(paint-scope-panel.tsx)의 "층별 외벽 재료"에서 고친다.
 // 천장고 수정(ceiling-editor)과 같은 방식: 바꾼 칸을 모아 "다시 계산" 한 번 → previewModel(새 원본)
 //   성공 → updateSource(원본, 모델): 뷰어가 다시 올라오고 저장 버튼이 켜진다.
 //   실패 → 생성기가 준 메시지를 이 자리에 보이고 아무것도 바꾸지 않는다.
@@ -55,7 +53,7 @@ const fill = (template: string, values: Record<string, string>) =>
   template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? values[key] : match))
 
 // 칸 키. 방·창호 id는 고객 글자라 DOM id에는 쓰지 않고 목록 위치를 쓴다.
-const key = (kind: 'r' | 'o' | 'l', id: string | number, field: string) => `${kind}\n${id}\n${field}`
+const key = (kind: 'r' | 'o', id: string | number, field: string) => `${kind}\n${id}\n${field}`
 const domId = (baseId: string, kind: 'r' | 'o', index: number, field: string) => `${baseId}-${kind}${index}-${field}`
 
 /** 한 칸의 검사 결과. 바뀌지 않은 칸은 만들지 않는다. */
@@ -88,18 +86,10 @@ export function SourceEditor({ text, lang }: { text: SourceEditorText; lang: Lan
     return found ? pick(found.name, String(level)) : String(level)
   }
 
-
   // 바뀐 칸과 적용할 수정. 칸 하나하나를 센다(이름 두 칸은 한 번의 setRoomName으로 적용).
   const plan = useMemo(() => {
     const fields = new Map<string, FieldState>()
     const edits: ((s: Json) => Json)[] = []
-
-    for (const level of levels) {
-      const raw = draft[key('l', level.level, 'ext')]
-      if (raw === undefined || raw === level.extFinish) continue
-      fields.set(key('l', level.level, 'ext'), { domId: `${baseId}-l${level.level}-ext`, invalid: null })
-      edits.push((s) => setLevelExtFinish(s, level.level, raw as ExtFinish))
-    }
 
     rooms.forEach((room, index) => {
       const koRaw = draft[key('r', room.id, 'ko')]
@@ -159,7 +149,7 @@ export function SourceEditor({ text, lang }: { text: SourceEditorText; lang: Lan
 
     const invalid = [...fields.values()].filter((f) => f.invalid !== null)
     return { fields, edits, invalid }
-  }, [draft, levels, rooms, openings, baseId, text])
+  }, [draft, rooms, openings, baseId, text])
 
   function change(fieldKey: string, value: string) {
     setDraft((d) => ({ ...d, [fieldKey]: value }))
@@ -231,10 +221,9 @@ export function SourceEditor({ text, lang }: { text: SourceEditorText; lang: Lan
     : notice.kind === 'noChange' ? text.noChange
     : ''
 
-  const levelList = levels.length
-    ? levels.map((l) => l.level)
-    : [...new Set([...rooms.map((r) => r.level), ...openings.map((o) => o.level)])].sort((a, b) => a - b)
-  const empty = !levels.length && !rooms.length && !openings.length
+  // 방이나 창호가 있는 층만(이름은 levels에서 찾는다).
+  const levelList = [...new Set([...rooms.map((r) => r.level), ...openings.map((o) => o.level)])].sort((a, b) => a - b)
+  const empty = !rooms.length && !openings.length
 
   return (
     <details className="group rounded-[var(--r-panel)] border border-line bg-surface">
@@ -268,40 +257,14 @@ export function SourceEditor({ text, lang }: { text: SourceEditorText; lang: Lan
             {/* 방 30개·창호 40개쯤이라 패널 안에서 스크롤한다(뷰어가 너무 멀어지지 않게). 안의 입력칸으로 키보드 스크롤이 된다. */}
             <div className="grid max-h-[min(66vh,760px)] gap-5 overflow-y-auto overscroll-contain rounded-[var(--r-chip)] border border-line bg-[var(--surface-white)] p-3 max-[430px]:p-2">
               {levelList.map((level) => {
-                const info = levels.find((l) => l.level === level)
                 const levelRooms = rooms.map((room, index) => ({ room, index })).filter((r) => r.room.level === level)
                 const levelOpenings = openings.map((opening, index) => ({ opening, index })).filter((o) => o.opening.level === level)
                 const name = levelName(level)
-                const extKey = key('l', level, 'ext')
-                const ext = (draft[extKey] ?? info?.extFinish ?? '') as ExtFinish | ''
                 return (
                   <section key={level} aria-labelledby={`${baseId}-l${level}-title`} className="grid min-w-0 gap-3">
                     <h3 id={`${baseId}-l${level}-title`} className="m-0 border-b border-line pb-1 text-[14px] font-semibold text-deep">
                       {name}
                     </h3>
-
-                    {info ? (
-                      <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0">
-                        <legend className="mb-1 p-0 text-[12px] font-semibold text-muted">{text.extTitle}</legend>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1">
-                          {EXT_FINISHES.map((finish) => (
-                            <label key={finish} className="inline-flex min-h-[44px] cursor-pointer items-center gap-[9px] text-[13px] text-ink">
-                              <input
-                                type="radio"
-                                id={finish === EXT_FINISHES[0] ? `${baseId}-l${level}-ext` : undefined}
-                                name={`${baseId}-l${level}-ext`}
-                                value={finish}
-                                checked={ext === finish}
-                                disabled={pending}
-                                onChange={() => change(extKey, finish)}
-                                className="h-[20px] w-[20px] flex-none accent-[var(--deep)]"
-                              />
-                              {finish === 'clad' ? text.extClad : text.extRender}
-                            </label>
-                          ))}
-                        </div>
-                      </fieldset>
-                    ) : null}
 
                     <div className="min-w-0 overflow-x-auto">
                       <table className="w-full min-w-[540px] border-collapse text-[13px]">

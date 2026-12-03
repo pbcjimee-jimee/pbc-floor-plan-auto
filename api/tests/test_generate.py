@@ -26,6 +26,10 @@ SAMPLE = ROOT / 'houses' / 'sample-plan-only' / 'house.json'
 BASELINE = ROOT / 'houses' / 'bellara' / 'baseline-model.json'
 SECRET = 'test-secret-0123456789'
 CATS = ('walls', 'ceil', 'doors', 'clad', 'eaves')
+# 기준 모델에 있는 분류(generator/tests/compare.py의 LEGACY_CATS와 같다). 새 분류 줄은 기준 모델에 없다.
+LEGACY_CATS = ('walls', 'tile', 'ceil', 'doors', 'clad', 'render', 'eaves')
+# 기준 모델에 없는 새 면 재질(generator/tests/compare.py의 NEW_MATS와 같다). 면·선 비교에서 이 묶음만 뺀다.
+NEW_MATS = ('skirt',)
 
 _spec = importlib.util.spec_from_file_location('fpa_generate_service', SERVICE)
 svc = importlib.util.module_from_spec(_spec)
@@ -34,6 +38,18 @@ _spec.loader.exec_module(svc)
 
 def load(path):
     return json.loads(path.read_text(encoding='utf-8'))
+
+
+def vertex_diffs(got, want, tol=1e-4):
+    """faces·lines 묶음의 차이(NEW_MATS 재질 묶음은 뺀다). 같으면 빈 목록."""
+    out = []
+    for kind in ('faces', 'lines'):
+        a, b = ({k: v for k, v in m[kind].items() if k.split('|')[2] not in NEW_MATS} for m in (got, want))
+        out += [f'{kind}: 한쪽에만 있는 묶음 {k}' for k in sorted(set(a) ^ set(b))]
+        for k in sorted(set(a) & set(b)):
+            if len(a[k]) != len(b[k]) or any(abs(x - y) > tol for p, q in zip(a[k], b[k]) for x, y in zip(p, q)):
+                out.append(f'{kind}[{k}]: 다름')
+    return out
 
 
 def totals(model):
@@ -90,6 +106,12 @@ class ServiceTest(unittest.TestCase):
         got, want = totals(res['model']), totals(load(BASELINE))
         for c in CATS:
             self.assertEqual(round(got[c], 6), round(want[c], 6), c)
+        # 기존 분류 줄은 내용도 순서도 기준 모델과 같고, 새 분류 줄은 더해지기만 한다.
+        self.assertEqual([r for r in res['model']['rows'] if r['c'] in LEGACY_CATS], load(BASELINE)['rows'])
+        self.assertEqual(res['model']['meta']['gen'], 2)
+        self.assertEqual(vertex_diffs(res['model'], load(BASELINE)), [])
+        self.assertTrue([k for k in res['model']['faces'] if k.split('|')[2] == 'skirt'])
+        self.assertTrue([r for r in res['model']['rows'] if r['c'] == 'skirt'])
 
     def test_sample_house(self):
         status, res, _ = self.call({'house': load(SAMPLE)})

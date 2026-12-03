@@ -5,9 +5,20 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { AnalysisConfigError, getAnalysisApi } from '@/lib/analysis/client'
 import { MAX_BUDGET_USD, MAX_PDF_BYTES, MIN_BUDGET_USD, sanitizePdfName } from '@/lib/analysis/limits'
-import { cancel, collect, finishStopped, parseEvaluations, pausedAtBudget, poll, resume, start } from '@/lib/analysis/service'
+import {
+  analysisScope,
+  cancel,
+  collect,
+  finishStopped,
+  parseEvaluations,
+  pausedAtBudget,
+  poll,
+  resume,
+  start,
+} from '@/lib/analysis/service'
 import type { AnalysisApi, AnalysisRow } from '@/lib/analysis/types'
 import { requireUser } from '@/lib/auth/session'
+import { scopeSchema, type PaintCat } from '@/lib/houses/paint-scope'
 import { getLang, getMessages, type Lang } from '@/lib/i18n'
 import type { AnalysisStatus } from '@/lib/supabase/database.types'
 import { createClient } from '@/lib/supabase/server'
@@ -31,6 +42,8 @@ export type AnalysisView = {
   toolCalls: number
   evaluations: { iteration: number; result: string }[]
   houseId: string | null
+  /** 업로드 때 고른 도장 범위. 범위 기능 전의 분석은 null */
+  scope: PaintCat[] | null
   createdAt: string
   startedAt: string | null
   finishedAt: string | null
@@ -77,6 +90,8 @@ const createSchema = z.object({
   name: z.string().min(1).max(1000), // 정리한 뒤 200자 이하인지 본다
   size: z.number().int().min(1).max(MAX_PDF_BYTES),
   budgetUsd: z.number().finite().min(MIN_BUDGET_USD).max(MAX_BUDGET_USD),
+  // 칠할 곳은 하나 이상 골라야 한다(집 화면에서는 빈 범위도 저장할 수 있다)
+  scope: scopeSchema.refine((scope) => scope.length > 0),
 })
 
 const idSchema = z.uuid()
@@ -95,6 +110,7 @@ function toView(row: AnalysisRow): AnalysisView {
     toolCalls: row.tool_calls,
     evaluations: parseEvaluations(row.evaluations).map((e) => ({ iteration: e.iteration, result: e.result })),
     houseId: row.house_id,
+    scope: analysisScope(row),
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
@@ -129,6 +145,8 @@ export async function createAnalysis(input: {
   name: string
   size: number
   budgetUsd: number
+  /** 칠할 분류. 1개 이상. 중복을 없애고 정해진 순서로 저장한다 */
+  scope: PaintCat[]
 }): Promise<Result<{ id: string; uploadPath: string }>> {
   await requireUser()
   const { t } = await texts()
@@ -150,6 +168,7 @@ export async function createAnalysis(input: {
       pdf_name: name.name,
       pdf_size: parsed.data.size,
       budget_cents: Math.round(parsed.data.budgetUsd * 100),
+      paint_scope: parsed.data.scope,
     })
     if (error) return fail('internal', t.internal)
     return ok({ id, uploadPath })

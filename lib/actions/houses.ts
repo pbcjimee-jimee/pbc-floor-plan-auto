@@ -117,6 +117,27 @@ export async function listHouses(): Promise<Result<HouseSummary[]>> {
   }
 }
 
+/** 표시 모델 세대. 2 = 도장 범위의 새 분류 줄(현관문 · 창 · 아키트레이브 · 걸레받이 · 페이샤 · 거터 · 다운파이프 등)이 들어 있다. */
+const MODEL_GEN = 2
+
+/**
+ * 새 분류 줄이 없는 예전 저장 모델(meta.gen이 없거나 2보다 낮다)이면 집 원본으로 다시 만들어 준다(Review Focus 5).
+ * 화면에 보여 주기만 하고 DB에는 쓰지 않는다(저장하면 saveHouse가 다시 만든다).
+ * 원본이 형식에 맞지 않거나 생성기가 실패하면 저장된 모델을 그대로 준다(집은 열려야 한다).
+ */
+async function currentModel(stored: RenderModel, source: unknown): Promise<RenderModel> {
+  const gen = stored.meta.gen
+  if (typeof gen === 'number' && gen >= MODEL_GEN) return stored
+  const parsed = sourceSchema.safeParse(source)
+  if (!parsed.success) return stored
+  try {
+    const generated = await generateModel(parsed.data)
+    return generated.ok ? generated.data : stored
+  } catch {
+    return stored
+  }
+}
+
 export async function getHouse(id: string): Promise<Result<HouseDetail>> {
   await requireUser()
   const t = await messages()
@@ -140,7 +161,7 @@ export async function getHouse(id: string): Promise<Result<HouseDetail>> {
     return ok({
       ...toSummary(data),
       source: data.source,
-      model: model.data,
+      model: await currentModel(model.data, data.source),
       estimate: estimate.ok ? estimate.data : emptyEstimate(),
       // 둘 다 던지지 않고 모르는 값은 버린다(빈 값이면 빈 목록).
       review: parseReview(data.review),

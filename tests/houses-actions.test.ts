@@ -381,6 +381,86 @@ describe('getHouse', () => {
   })
 })
 
+describe('getHouse: 예전 저장 모델(meta.gen < 2) 다시 만들기(Review Focus 5)', () => {
+  const regenerated = { ...makeModel(7), meta: { ...makeModel(7).meta, gen: 2 } }
+
+  it('meta.gen이 없거나 2보다 낮으면 집 원본으로 다시 만들어 돌려주고 DB에는 쓰지 않는다', async () => {
+    for (const stored of [generated, { ...generated, meta: { ...generated.meta, gen: 1 } }]) {
+      vi.clearAllMocks()
+      fake.calls = []
+      fake.generateModel.mockResolvedValue({ ok: true, data: regenerated })
+      fake.result = { data: { ...summaryRow, source, model: stored, estimate: {} }, error: null }
+      const result = await getHouse(ID)
+      expect(result.ok && result.data.model).toEqual(regenerated)
+      expect(fake.generateModel).toHaveBeenCalledTimes(1)
+      expect(fake.generateModel).toHaveBeenCalledWith(source)
+      expect(fake.calls.some((c) => ['update', 'insert', 'delete'].includes(c.method))).toBe(false)
+    }
+  })
+
+  it('meta.gen이 2 이상이면 생성기를 부르지 않는다', async () => {
+    fake.result = { data: { ...summaryRow, source, model: regenerated, estimate: {} }, error: null }
+    const result = await getHouse(ID)
+    expect(result.ok && result.data.model).toEqual(regenerated)
+    expect(fake.generateModel).not.toHaveBeenCalled()
+  })
+
+  it('생성기가 실패하거나 던지면 저장된 모델을 그대로 준다', async () => {
+    fake.result = { data: { ...summaryRow, source, model: generated, estimate: {} }, error: null }
+    fake.generateModel.mockResolvedValueOnce({ ok: false, error: { code: 'generator', message: 'down' } })
+    const failed = await getHouse(ID)
+    expect(failed.ok && failed.data.model).toEqual(generated)
+
+    fake.generateModel.mockRejectedValueOnce(new Error('network'))
+    const thrown = await getHouse(ID)
+    expect(thrown.ok && thrown.data.model).toEqual(generated)
+  })
+
+  it('집 원본이 형식에 맞지 않으면 생성기를 부르지 않고 저장된 모델을 준다', async () => {
+    fake.result = { data: { ...summaryRow, source: { rooms: [] }, model: generated, estimate: {} }, error: null }
+    const result = await getHouse(ID)
+    expect(result.ok && result.data.model).toEqual(generated)
+    expect(fake.generateModel).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveHouse: 도장 범위(scope)', () => {
+  it('scope가 든 도장 설정을 정리해 저장한다', async () => {
+    fake.results = [{ data: { estimate: {}, review: null }, error: null }, { data: [summaryRow], error: null }]
+    const result = await saveHouse(ID, {
+      source,
+      estimate: { scope: ['eaves', 'walls', 'walls', 'fascia'], exclude: [], items: [] },
+      status: 'draft',
+    })
+    expect(result.ok).toBe(true)
+    const [payload] = callArgs('update') as [{ estimate: unknown }]
+    expect(payload.estimate).toEqual({ scope: ['walls', 'eaves', 'fascia'], exclude: [], items: [] })
+  })
+
+  it('모르는 분류는 validation으로 거절하고 DB를 부르지 않는다', async () => {
+    const result = await saveHouse(ID, { source, estimate: { scope: ['walls', 'paint'], exclude: [], items: [] }, status: 'draft' })
+    expect(result.ok === false && result.error.code).toBe('validation')
+    expect(result.ok === false && result.error.fields).toEqual(['estimate'])
+    expect(fake.createClient).not.toHaveBeenCalled()
+    expect(fake.generateModel).not.toHaveBeenCalled()
+  })
+
+  it('저장된 scope는 scope 칸이 없는 입력으로 저장해도 지워지지 않는다', async () => {
+    const stored = { scope: ['ceil', 'skirt'], exclude: [], items: [] }
+    fake.results = [{ data: { estimate: stored, review: null }, error: null }, { data: [summaryRow], error: null }]
+    await saveHouse(ID, { source, estimate: { exclude: ['0|bed1|walls'], items: [] }, status: 'draft' })
+    const [payload] = callArgs('update') as [{ estimate: unknown }]
+    expect(payload.estimate).toEqual({ scope: ['ceil', 'skirt'], exclude: ['0|bed1|walls'], items: [] })
+  })
+
+  it('빈 범위([])도 저장한다(저장된 범위를 덮는다)', async () => {
+    fake.results = [{ data: { estimate: { scope: ['walls'] }, review: null }, error: null }, { data: [summaryRow], error: null }]
+    await saveHouse(ID, { source, estimate: { scope: [], exclude: [], items: [] }, status: 'draft' })
+    const [payload] = callArgs('update') as [{ estimate: unknown }]
+    expect(payload.estimate).toEqual({ scope: [], exclude: [], items: [] })
+  })
+})
+
 describe('createHouse', () => {
   it('생성한 모델로 초안을 넣는다(트리거가 적는 칸은 보내지 않는다)', async () => {
     fake.result = { data: summaryRow, error: null }

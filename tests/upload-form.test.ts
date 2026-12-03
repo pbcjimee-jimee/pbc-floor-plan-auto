@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkBudget, checkPdfFile, formatBytes, hasPdfHeader } from '@/components/upload-form-check'
+import { checkBudget, checkPdfFile, checkScope, formatBytes, hasPdfHeader } from '@/components/upload-form-check'
 import { MAX_BUDGET_USD, MAX_PDF_BYTES, MIN_BUDGET_USD, sanitizePdfName } from '@/lib/analysis/limits'
 
 // 업로드 양식의 입력 검사(작업 D)가 서버 한도(lib/analysis/limits.ts)와 같은 결과를 내는지 본다.
@@ -73,5 +73,13 @@ describe('크기 글자', () => {
     expect(formatBytes(512, 'en-AU')).toBe('512 B')
     expect(formatBytes(1536, 'en-AU')).toBe('1.5 KB')
     expect(formatBytes(50 * 1024 * 1024, 'en-AU')).toBe('50 MB')
+  })
+})
+
+describe('도장 범위 검사', () => {
+  it('하나 이상 골라야 한다', () => {
+    expect(checkScope([])).toBe('empty')
+    expect(checkScope(['walls'])).toBeNull()
+    expect(checkScope(['ceil', 'walls', 'downpipe'])).toBeNull()
   })
 })
