@@ -212,7 +212,8 @@ export function VersionsPanel({ lang, text }: { lang: Lang; text: VersionsText }
           <p className="m-0 min-w-0 text-[13px] text-muted">{text.intro.replace('{n}', String(MAX_VERSIONS))}</p>
 
           {shown.kind === 'loading' ? (
-            <p className="m-0 flex items-center gap-2 text-[14px] text-muted">
+            // 화면 읽기에는 아래 상태 알림 영역이 "불러오는 중"을 알린다(두 번 읽지 않게 여기는 숨긴다).
+            <p aria-hidden="true" className="m-0 flex items-center gap-2 text-[14px] text-muted">
               <Icon name="clock" size={16} />
               {text.loading}
             </p>
@@ -294,7 +295,7 @@ export function VersionsPanel({ lang, text }: { lang: Lang; text: VersionsText }
 
           {/* 결과는 글자로 알린다(색만으로 전하지 않는다). */}
           <p role="status" className="m-0 min-h-[20px] text-[13px] text-muted">
-            {notice?.kind === 'status' ? notice.message : ''}
+            {shown.kind === 'loading' ? <span className="sr-only">{text.loading}</span> : notice?.kind === 'status' ? notice.message : ''}
           </p>
           {notice?.kind === 'error' ? (
             <p role="alert" className="m-0 flex items-start gap-2 text-[13px]">

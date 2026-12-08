@@ -12,6 +12,7 @@ import type { Lang } from '@/lib/i18n'
 import type { Json } from '@/lib/supabase/database.types'
 import { useHouseEditor } from './house-editor'
 import { Icon } from './icons'
+import { pickedText } from './picked-text'
 
 // 천장고 수정(작업 6 e). 층별로 방 이름·바닥 RL·천장고 입력칸. 지붕을 따르는 천장은 읽기 전용.
 // "다시 계산": 고친 칸마다 setCeilingHeight로 새 원본을 만들고 previewModel(서버, 생성기)로 모델을 받는다.
@@ -152,7 +153,8 @@ export function CeilingEditor({ text, lang, levelNames }: { text: CeilingEditorT
               </thead>
               <tbody>
                 {list.map((room) => {
-                  const name = lang === 'en' ? room.name.en : room.name.ko
+                  // 원본은 한쪽 언어 이름만 있어도 된다. 다른 곳(pick)과 같이 다른 언어 → id 순으로 대체한다.
+                  const name = (lang === 'en' ? room.name.en || room.name.ko : room.name.ko || room.name.en) || room.id
                   const inputId = `${baseId}-${room.id}`
                   const hintId = `${inputId}-hint`
                   const raw = draft[room.id]
@@ -160,7 +162,7 @@ export function CeilingEditor({ text, lang, levelNames }: { text: CeilingEditorT
                   return (
                     <tr key={room.id}>
                       <th scope="row" className="border-b border-line px-[6px] py-[6px] text-left font-normal">
-                        {name}
+                        {pickedText(room.name, lang, room.id)}
                       </th>
                       <td className="border-b border-line px-[6px] py-[6px] text-right font-[family-name:var(--mono)] tabular-nums">
                         {fmt(room.floorRl)}

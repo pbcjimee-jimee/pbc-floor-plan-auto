@@ -101,6 +101,7 @@ export function UploadForm({
     scopeError: `${id}-scope-error`,
     budget: `${id}-budget`,
     budgetHint: `${id}-budget-hint`,
+    budgetRange: `${id}-budget-range`,
     budgetError: `${id}-budget-error`,
     notice: `${id}-notice`,
     consentError: `${id}-consent-error`,
@@ -389,11 +390,13 @@ export function UploadForm({
                 if (budgetError) setBudgetError(null)
               }}
               aria-invalid={budgetError ? true : undefined}
-              aria-describedby={[ids.budgetHint, budgetError ? ids.budgetError : ''].filter(Boolean).join(' ')}
+              aria-describedby={[ids.budgetRange, ids.budgetHint, budgetError ? ids.budgetError : ''].filter(Boolean).join(' ')}
               className="block min-h-[44px] w-full rounded-[var(--r-chip)] border border-[var(--line-input)] bg-[var(--surface-white)] pr-3 pl-6 font-[family-name:var(--mono)] text-[16px] text-ink disabled:opacity-55 aria-[invalid=true]:border-2 aria-[invalid=true]:border-[var(--invalid)]"
             />
           </div>
-          <span className="text-[13px] text-muted">{text.budgetRange}</span>
+          <span id={ids.budgetRange} className="text-[13px] text-muted">
+            {text.budgetRange}
+          </span>
         </div>
         <p id={ids.budgetHint} className="m-0 max-w-[62ch] text-[13px] leading-[1.5] text-muted">
           {text.budgetHint}

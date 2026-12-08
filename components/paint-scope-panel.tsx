@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo, useState, useTransition } from 'react'
+import { useId, useMemo, useRef, useState, useTransition } from 'react'
 import { previewModel } from '@/lib/actions/houses'
 import { ledgerTotals } from '@/lib/houses/ledger'
 import { PAINT_CATS, scopeOf, type PaintCat } from '@/lib/houses/paint-scope'
@@ -10,7 +10,7 @@ import type { Json } from '@/lib/supabase/database.types'
 import { useHouseEditor } from './house-editor'
 import { Icon } from './icons'
 import { PaintScopeFields } from './paint-scope-fields'
-import { paintNoteFor, scopeAmounts, scopeEstimate } from './paint-scope-fields-state'
+import { materialChange, paintNoteFor, scopeAmounts, scopeEstimate, type MaterialChoice } from './paint-scope-fields-state'
 
 // 집 화면의 "도장 범위" 패널(계획 2026-12-04 작업 4).
 // 1) 범위: 지금 범위는 scopeOf(estimate)(범위가 없는 예전 집은 예전 5개). 바꾸면 updateEstimate로 뷰어에도 넣고
@@ -19,6 +19,7 @@ import { paintNoteFor, scopeAmounts, scopeEstimate } from './paint-scope-fields-
 //    항목 옆 수량은 범위를 전부로 놓은 장부 합계(고르지 않은 항목도 보여야 고를 수 있다).
 // 2) 층별 외벽 재료: setExtFinish → previewModel(서버, 생성기) → updateSource(원본, 모델). 천장고 수정과 같은 흐름이다.
 //    실패하면 고르기 전 값으로 되돌리고(원본을 바꾸지 않는다) 이유를 글자로 알린다.
+//    계산 중에 그 층의 선택칸을 또 바꾸면(방향키) 마지막 값을 기억했다가 계산이 끝난 뒤 그 값으로 다시 계산한다(materialChange).
 //    층마다 도면의 도장 표기(extPaint, 고칠 수 없는 참고 값)를 글자로 보이고, 재료·표기·범위가 어긋나면 안내한다(paintNoteFor).
 
 export type PaintScopePanelText = Messages['scopePanel']
@@ -51,7 +52,9 @@ export function PaintScopePanel({
   const totals = useMemo(() => ledgerTotals(model, estimate), [model, estimate])
   const levels = useMemo(() => extMaterialLevels(source), [source])
   // 다시 계산 중인 층과 고른 재료(그동안 선택칸에 보인다). 실패하면 지우므로 원본 값으로 돌아간다.
-  const [choosing, setChoosing] = useState<{ level: number; finish: ExtMaterial } | null>(null)
+  const [choosing, setChoosing] = useState<MaterialChoice | null>(null)
+  // 계산 중에 그 층에서 마지막으로 고른 값. 지금 계산이 끝나면 이 값으로 이어서 계산한다.
+  const queued = useRef<MaterialChoice | null>(null)
   const [notice, setNotice] = useState<Notice>({ kind: 'idle' })
   const [pending, startTransition] = useTransition()
   const baseId = useId()
@@ -64,23 +67,41 @@ export function PaintScopePanel({
   }
 
   function changeMaterial(level: number, finish: ExtMaterial) {
-    if (pending) return
-    const next: Json = setExtFinish(source, level, finish)
-    if (next === source) return
-    setChoosing({ level, finish })
+    const choice = { level, finish }
+    const action = materialChange(pending, choosing, choice)
+    if (action === 'ignore') return
+    if (action === 'queue') {
+      queued.current = choice
+      setChoosing(choice)
+      return
+    }
+    if (setExtFinish(source, level, finish) === source) return
+    setChoosing(choice)
     setNotice({ kind: 'idle' })
     startTransition(async () => {
+      // 이어서 계산할 때는 방금 적용한 원본에서 바꾼다(화면의 source는 아직 이전 값일 수 있다).
+      let current: Json = source
+      let next: MaterialChoice | null = choice
       try {
-        const result = await previewModel(next)
-        if (result.ok) {
-          updateSource(next, result.data)
-          setNotice({ kind: 'done' })
-        } else {
-          setNotice({ kind: 'error', message: result.error.message })
+        while (next) {
+          queued.current = null
+          const changed: Json = setExtFinish(current, next.level, next.finish)
+          if (changed !== current) {
+            const result = await previewModel(changed)
+            if (!result.ok) {
+              setNotice({ kind: 'error', message: result.error.message })
+              return
+            }
+            updateSource(changed, result.data)
+            current = changed
+            setNotice({ kind: 'done' })
+          }
+          next = queued.current
         }
       } catch {
         setNotice({ kind: 'error', message: '' })
       } finally {
+        queued.current = null
         setChoosing(null)
       }
     })
@@ -146,7 +167,8 @@ export function PaintScopePanel({
                     <select
                       id={selectId}
                       value={shown ?? ''}
-                      // 계산 중에는 다른 층도 고칠 수 없다. 포커스는 잃지 않게 disabled 대신 aria-disabled를 쓰고 바꾸기를 무시한다.
+                      // 계산 중에는 다른 층을 고칠 수 없다(바꾸기를 무시한다). 계산 중인 층은 마지막 값을 기억해 이어서 계산한다.
+                      // 포커스는 잃지 않게 disabled 대신 aria-disabled를 쓴다.
                       aria-disabled={pending || undefined}
                       aria-describedby={[markId, paintNote ? paintNoteId : '', level.by.length ? noteId : '', `${baseId}-status`]
                         .filter(Boolean)

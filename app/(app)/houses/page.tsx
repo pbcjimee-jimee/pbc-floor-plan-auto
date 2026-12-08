@@ -89,7 +89,7 @@ function RecentAnalyses({
               const label = house ? l.openHouse : inProgress ? l.openProgress : l.openDetail
               return (
                 <tr key={a.id}>
-                  <td className={cellClass}>
+                  <th scope="row" className={`${cellClass} text-left font-normal`}>
                     <span className="block break-all font-semibold">{a.pdfName}</span>
                     {/* 좁은 화면: 상태·시작한 때·금액을 이름 아래에 */}
                     <span className="mt-[6px] hidden text-[12px] text-muted max-[640px]:block">{status}</span>
@@ -103,7 +103,7 @@ function RecentAnalyses({
                         {cost}
                       </span>
                     </span>
-                  </td>
+                  </th>
                   <td className={`${cellClass} max-[640px]:hidden`}>{status}</td>
                   <td className={`${cellClass} text-[13px] text-muted max-[640px]:hidden`}>{created}</td>
                   <td className={`${cellClass} text-[13px] max-[640px]:hidden`}>{cost}</td>
@@ -234,7 +234,7 @@ export default async function HousesPage() {
                 const locality = house.locality || <span className="text-muted">{t.noLocality}</span>
                 return (
                   <tr key={house.id}>
-                    <td className={cellClass}>
+                    <th scope="row" className={`${cellClass} text-left font-normal`}>
                       <span className="block break-words font-semibold">{house.title}</span>
                       {/* 좁은 화면: 지역·상태·고친 때를 제목 아래에 */}
                       <span className="mt-1 hidden text-[13px] text-muted max-[640px]:block">{locality}</span>
@@ -245,7 +245,7 @@ export default async function HousesPage() {
                           {updated}
                         </span>
                       </span>
-                    </td>
+                    </th>
                     <td className={`${cellClass} break-words max-[640px]:hidden`}>{locality}</td>
                     <td className={`${cellClass} max-[640px]:hidden`}>{status}</td>
                     <td className={`${cellClass} text-[13px] text-muted max-[640px]:hidden`}>{updated}</td>

@@ -6,6 +6,7 @@ import type { Lang } from '@/lib/i18n'
 import type { Json } from '@/lib/supabase/database.types'
 import { useHouseEditor } from './house-editor'
 import { Icon, type IconName } from './icons'
+import { pickedText } from './picked-text'
 import type { ViewerFocusTarget } from './viewer-host'
 
 // 확인할 항목 패널(4단계 작업 C). HouseEditor의 reviewPanel 자리에 들어간다.
@@ -91,10 +92,6 @@ function focusTarget(where: ReviewWhere): ViewerFocusTarget {
   return target
 }
 
-function messageOf(item: ReviewItem, lang: Lang): string {
-  const { ko, en } = item.message
-  return (lang === 'en' ? en || ko : ko || en) || ''
-}
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match))
@@ -303,7 +300,7 @@ export function ReviewPanel({ text, lang }: { text: ReviewPanelText; lang: Lang 
                           id={messageId}
                           className={'m-0 break-keep text-[13px] leading-[1.5] [overflow-wrap:anywhere] ' + (done ? 'text-muted' : 'text-ink')}
                         >
-                          {messageOf(item, lang)}
+                          {pickedText(item.message, lang)}
                         </p>
                         {item.sheet || hasTarget(item.where) ? (
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

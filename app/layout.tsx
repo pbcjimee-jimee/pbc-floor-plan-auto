@@ -1,13 +1,17 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { getLang } from "@/lib/i18n";
+import { PageErrorTextProvider } from "@/components/page-error";
+import { getLang, getMessages } from "@/lib/i18n";
 
-export const metadata: Metadata = {
-  title: { default: "Floor Plan Auto", template: "%s · Floor Plan Auto" },
-  description: "도면에서 집의 3D 모델과 도장 면적을 만드는 사내 도구",
-  // 사내 도구라 검색엔진에 올리지 않는다.
-  robots: { index: false, follow: false },
-};
+// 설명은 화면 언어(쿠키)를 따른다.
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: { default: "Floor Plan Auto", template: "%s · Floor Plan Auto" },
+    description: getMessages(await getLang()).app.description,
+    // 사내 도구라 검색엔진에 올리지 않는다.
+    robots: { index: false, follow: false },
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -24,7 +28,10 @@ export default async function RootLayout({
   const lang = await getLang();
   return (
     <html lang={lang}>
-      <body>{children}</body>
+      <body>
+        {/* 오류 화면(error.tsx, 클라이언트 컴포넌트)이 쓸 문구 */}
+        <PageErrorTextProvider text={getMessages(lang).pageError}>{children}</PageErrorTextProvider>
+      </body>
     </html>
   );
 }

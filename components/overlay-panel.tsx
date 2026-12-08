@@ -17,6 +17,7 @@ import { editableLevels, editableRooms } from '@/lib/houses/source-edit'
 import type { Lang, Messages } from '@/lib/i18n'
 import { useHouseEditor } from './house-editor'
 import { Icon } from './icons'
+import { fallbackLang, pickedText } from './picked-text'
 
 // 도면 겹쳐 보기(4단계 작업 E, 보기 전용). HouseEditor의 overlayPanel 자리, 접힌 채로 시작한다.
 // - 펼칠 때 미리보기 이미지의 서명된 주소(getSheetPreviewUrls, 1시간)를 받아 온다.
@@ -360,6 +361,7 @@ export function OverlayPanel({ text, lang }: { text: OverlayPanelText; lang: Lan
                       role="button"
                       tabIndex={0}
                       aria-label={name}
+                      lang={fallbackLang(room.name, lang)}
                       aria-pressed={on}
                       onClick={() => chooseRoom(room.id)}
                       onKeyDown={(event) => {
@@ -441,7 +443,7 @@ export function OverlayPanel({ text, lang }: { text: OverlayPanelText; lang: Lan
           >
             <p className="m-0 font-semibold text-deep [overflow-wrap:anywhere]">
               <span className="sr-only">{text.selected}: </span>
-              {pick(selectedRoom.name, selectedRoom.id)}
+              {pickedText(selectedRoom.name, lang, selectedRoom.id)}
             </p>
             <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1">
               <div className="flex gap-2">
@@ -501,7 +503,7 @@ export function OverlayPanel({ text, lang }: { text: OverlayPanelText; lang: Lan
                     : 'text-muted hover:text-deep')
                 }
               >
-                {pick(l.name, String(l.level))}
+                {pickedText(l.name, lang, String(l.level))}
               </button>
             ))}
           </div>

@@ -19,6 +19,7 @@ import type { Lang, Messages } from '@/lib/i18n'
 import type { Json } from '@/lib/supabase/database.types'
 import { useHouseEditor } from './house-editor'
 import { Icon } from './icons'
+import { pickedText } from './picked-text'
 
 // 방·개구부 수정(4단계 작업 E). HouseEditor의 sourcePanel 자리, 접힌 채로 시작한다.
 // 층마다: 방 표(이름 한국어·English, 바닥 RL, 욕실), 창·문 표(종류, 폭·높이·창대). 방·창호가 없는 층은 보이지 않는다.
@@ -84,6 +85,11 @@ export function SourceEditor({ text, lang }: { text: SourceEditorText; lang: Lan
   const levelName = (level: number) => {
     const found = levels.find((l) => l.level === level)
     return found ? pick(found.name, String(level)) : String(level)
+  }
+  // 보이는 층 이름(다른 언어로 대체했으면 lang을 단다).
+  const levelText = (level: number) => {
+    const found = levels.find((l) => l.level === level)
+    return found ? pickedText(found.name, lang, String(level)) : String(level)
   }
 
   // 바뀐 칸과 적용할 수정. 칸 하나하나를 센다(이름 두 칸은 한 번의 setRoomName으로 적용).
@@ -263,7 +269,7 @@ export function SourceEditor({ text, lang }: { text: SourceEditorText; lang: Lan
                 return (
                   <section key={level} aria-labelledby={`${baseId}-l${level}-title`} className="grid min-w-0 gap-3">
                     <h3 id={`${baseId}-l${level}-title`} className="m-0 border-b border-line pb-1 text-[14px] font-semibold text-deep">
-                      {name}
+                      {levelText(level)}
                     </h3>
 
                     <div className="min-w-0 overflow-x-auto">

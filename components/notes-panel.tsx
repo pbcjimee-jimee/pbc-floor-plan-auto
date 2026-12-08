@@ -176,6 +176,12 @@ export function NotesPanel({
             {notes.map((note) => {
               const isEditing = editing?.id === note.id
               const editId = `${id}-body-${note.id}`
+              // 메모마다 같은 "수정"·"삭제" 버튼을 화면 읽기의 버튼 목록에서 구별하도록 작성자·시각을 붙인다.
+              const whose = (
+                <span className="sr-only" suppressHydrationWarning>
+                  : {note.author ?? text.unknownAuthor}, {date.format(new Date(note.createdAt))}
+                </span>
+              )
               return (
                 <li key={note.id} className="grid gap-2 rounded-[var(--r-chip)] border border-line bg-[var(--surface-white)] px-[12px] py-[10px]">
                   <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
@@ -205,7 +211,16 @@ export function NotesPanel({
                         <button type="button" onClick={save} disabled={pending || !editing.body.trim()} className={primary}>
                           {pending ? text.saving : text.save}
                         </button>
-                        <button type="button" onClick={() => setEditing(null)} disabled={pending} className={secondary}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(null)
+                            // 편집 칸과 이 버튼이 사라지므로 그 메모의 "수정" 버튼으로 포커스를 돌려준다.
+                            focusAfter.current = editButtonId(note.id)
+                          }}
+                          disabled={pending}
+                          className={secondary}
+                        >
                           {text.cancel}
                         </button>
                       </div>
@@ -224,10 +239,12 @@ export function NotesPanel({
                           >
                             <Icon name="draft" size={15} />
                             {text.edit}
+                            {whose}
                           </button>
                           <button type="button" onClick={() => remove(note)} disabled={pending} className={secondary}>
                             <Icon name="trash" size={15} />
                             {text.remove}
+                            {whose}
                           </button>
                         </div>
                       ) : null}

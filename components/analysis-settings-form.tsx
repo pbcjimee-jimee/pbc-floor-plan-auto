@@ -76,8 +76,11 @@ export function AnalysisSettingsForm({
   }
 
   // 수정을 누르면 입력칸의 값을 통째로 골라 바로 고쳐 적을 수 있게 한다(실패 뒤 돌아온 포커스에서는 고르지 않는다).
+  // 누른 "수정" 버튼은 사라진다. select()만으로는 포커스를 주지 않는 브라우저가 있어 먼저 focus()한다.
   useEffect(() => {
-    if (editing) inputRef.current?.select()
+    if (!editing) return
+    inputRef.current?.focus()
+    inputRef.current?.select()
   }, [editing])
 
   function cancel() {

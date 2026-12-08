@@ -9,7 +9,7 @@ export default function SharedNotFound() {
       <div className="flex items-start gap-3 rounded-[var(--r-panel)] border border-line bg-surface px-[18px] py-5">
         <Icon name="info" size={20} className="mt-[2px] text-deep" />
         <div className="grid gap-3">
-          <div>
+          <div lang="ko">
             <h1 className="m-0 text-[17px] font-semibold text-deep">이 링크는 더 이상 열 수 없습니다</h1>
             <p className="m-0 mt-1 text-muted">링크가 꺼졌거나 주소가 맞지 않습니다. 링크를 보낸 담당자에게 새 링크를 요청해 주세요.</p>
           </div>

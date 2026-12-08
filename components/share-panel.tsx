@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, useSyncExternalStore, useTransition } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { createShare, reissueShare, revokeShare, type ShareLink } from '@/lib/actions/shares'
 import type { Result } from '@/lib/actions/types'
 import { urlWithView } from '@/lib/houses/view'
@@ -83,11 +83,24 @@ export function SharePanel({
   const [pending, startTransition] = useTransition()
   const linkRef = useRef<HTMLInputElement>(null)
   const viewLinkRef = useRef<HTMLInputElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
+  const createRef = useRef<HTMLButtonElement>(null)
+  // 성공 뒤 포커스를 줄 버튼. 누른 버튼(만들기·끄기)은 사라지므로 다음 동작의 버튼으로 옮긴다.
+  const focusAfter = useRef<'copy' | 'create' | null>(null)
   const id = useId()
   const origin = useSiteOrigin()
 
   const path = share ? `/s/${share.token}` : ''
   const link = share && origin ? `${origin}${path}` : path
+
+  useEffect(() => {
+    if (!focusAfter.current) return
+    const target = (focusAfter.current === 'copy' ? copyRef : createRef).current
+    // 처리하는 동안의 그리기에서는 버튼이 없거나 꺼져 있다. 결과가 그려진 뒤까지 기다린다.
+    if (!target || target.disabled) return
+    target.focus()
+    focusAfter.current = null
+  })
 
   function run(action: () => Promise<Result<ShareLink | null>>, done: string) {
     setViewUrl(null)
@@ -97,6 +110,8 @@ export function SharePanel({
         if (result.ok) {
           setShare(result.data)
           setNotice({ kind: 'status', message: done })
+          // 만들기·새로 발급 뒤에는 "복사" 버튼, 끄기 뒤에는 "만들기" 버튼으로.
+          focusAfter.current = result.data ? 'copy' : 'create'
         } else {
           setNotice({ kind: 'error', message: result.error.message })
         }
@@ -202,7 +217,7 @@ export function SharePanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={copyLink} className={primary}>
+            <button ref={copyRef} type="button" onClick={copyLink} className={primary}>
               {text.copy}
             </button>
             <button type="button" onClick={copyView} aria-describedby={viewHintId} className={secondary}>
@@ -241,7 +256,7 @@ export function SharePanel({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={create} disabled={pending} className={primary}>
+          <button ref={createRef} type="button" onClick={create} disabled={pending} className={primary}>
             {pending ? text.creating : text.create}
           </button>
         </div>

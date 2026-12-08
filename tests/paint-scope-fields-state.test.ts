@@ -7,6 +7,7 @@ import {
   groupCats,
   groupEntries,
   groupState,
+  materialChange,
   normalizeScope,
   paintNoteFor,
   scopeAmounts,
@@ -230,5 +231,18 @@ describe('paintNoteFor: 층별 외벽 재료 옆 안내', () => {
       expect(paintNoteFor(null, paint, [...PAINT_CATS])).toBeNull()
       expect(paintNoteFor('other', paint, [])).toBeNull()
     }
+  })
+})
+
+describe('materialChange: 계산 중 외벽 재료 바꾸기', () => {
+  it('계산 중이 아니면 바로 계산한다', () => {
+    expect(materialChange(false, null, { level: 0, finish: 'brick' })).toBe('start')
+  })
+  it('계산 중인 그 층이면 마지막 값을 기억한다(방향키로 여러 칸 옮길 때 값이 튀지 않게)', () => {
+    expect(materialChange(true, { level: 0, finish: 'brick' }, { level: 0, finish: 'render' })).toBe('queue')
+  })
+  it('계산 중에 다른 층을 바꾸면 무시한다', () => {
+    expect(materialChange(true, { level: 0, finish: 'brick' }, { level: 1, finish: 'render' })).toBe('ignore')
+    expect(materialChange(true, null, { level: 1, finish: 'render' })).toBe('ignore')
   })
 })

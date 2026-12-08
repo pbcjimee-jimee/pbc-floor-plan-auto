@@ -140,3 +140,17 @@ export function paintNoteFor(material: ExtMaterial | null, paint: boolean | null
   if (!inScope && paint === true) return 'paintedOut'
   return null
 }
+
+export type MaterialChoice = { level: number; finish: ExtMaterial }
+
+/**
+ * 층별 외벽 재료 선택칸을 바꿨을 때 할 일(paint-scope-panel.tsx).
+ * - 계산 중이 아니면 바로 다시 계산한다(start).
+ * - 계산 중인 그 층이면 마지막 값을 기억했다가 계산이 끝난 뒤 그 값으로 다시 계산한다(queue).
+ *   닫힌 선택칸에서 방향키를 누를 때마다 change가 일어나므로, 버리면 고르는 도중에 값이 튄다.
+ * - 계산 중에 다른 층을 바꾸면 무시한다(ignore). 한 번에 한 층만 계산한다.
+ */
+export function materialChange(pending: boolean, choosing: MaterialChoice | null, next: MaterialChoice): 'start' | 'queue' | 'ignore' {
+  if (!pending) return 'start'
+  return choosing?.level === next.level ? 'queue' : 'ignore'
+}

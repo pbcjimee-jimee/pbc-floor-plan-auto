@@ -15,6 +15,17 @@ const ko = {
     name: 'Floor Plan Auto',
     home: 'Floor Plan Auto 집 목록으로',
     skip: '본문으로 건너뛰기',
+    description: '도면에서 집의 3D 모델과 도장 면적을 만드는 사내 도구',
+  },
+  // 없는 주소(not-found.tsx)와 예기치 않은 오류(error.tsx) 화면
+  pageError: {
+    notFoundTitle: '찾을 수 없는 화면입니다',
+    notFoundBody: '주소가 맞지 않거나, 집·분석이 지워졌거나, 볼 권한이 없습니다.',
+    errorTitle: '화면을 보여 주지 못했습니다',
+    errorBody: '잠시 문제가 생겼습니다. 다시 시도하거나 집 목록으로 돌아가 주세요.',
+    errorRef: '오류 번호',
+    retry: '다시 시도',
+    backToHouses: '집 목록으로',
   },
   nav: {
     label: '주 메뉴',
@@ -623,6 +634,16 @@ const en: Messages = {
     name: 'Floor Plan Auto',
     home: 'Floor Plan Auto, go to houses',
     skip: 'Skip to main content',
+    description: 'Internal tool that turns floor plans into 3D house models and paint areas',
+  },
+  pageError: {
+    notFoundTitle: 'Page not found',
+    notFoundBody: 'The address is wrong, the house or analysis was deleted, or you do not have access to it.',
+    errorTitle: 'This page could not be shown',
+    errorBody: 'Something went wrong. Try again, or go back to the houses list.',
+    errorRef: 'Error reference',
+    retry: 'Try again',
+    backToHouses: 'Back to houses',
   },
   nav: {
     label: 'Main menu',

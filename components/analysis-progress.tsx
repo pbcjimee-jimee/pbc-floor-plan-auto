@@ -198,6 +198,8 @@ export function AnalysisProgress({
     } catch {
       setActionError({ title: t.cancelFailed, message: t.pollFailed })
     } finally {
+      // 누른 버튼은 처리 중 꺼지고, 성공하면 사라진다. 결과가 그려진 뒤 포커스를 상태 안내로 옮긴다.
+      focusStatus.current = true
       setPendingAction(null)
     }
   }
@@ -217,6 +219,7 @@ export function AnalysisProgress({
     } catch {
       setActionError({ title: t.createdErrorTitle, message: t.pollFailed })
     } finally {
+      focusStatus.current = true
       setPendingAction(null)
     }
   }
