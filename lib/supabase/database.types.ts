@@ -127,6 +127,58 @@ export type Database = {
           },
         ]
       }
+      // 저장 기록(supabase/migrations/20261208000000_house_versions.sql). 로그인한 사람은 읽기·넣기만 한다.
+      house_versions: {
+        Row: {
+          id: string
+          house_id: string
+          /** 'initial' | 'save' | 'restore'(DB check). 읽을 때는 lib/houses/versions.ts가 모르는 값을 'save'로 본다. */
+          kind: string
+          restored_from: string | null
+          status: HouseStatus
+          title: string
+          locality: string | null
+          source: Json
+          estimate: Json
+          resolved: Json
+          author: string | null
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          house_id: string
+          kind?: 'initial' | 'save' | 'restore'
+          restored_from?: string | null
+          status: HouseStatus
+          title: string
+          locality?: string | null
+          source: Json
+          estimate?: Json
+          resolved?: Json
+          author?: string | null
+          created_by?: string | null
+          created_at?: string
+        }
+        // 고치기 권한이 없다.
+        Update: Record<string, never>
+        Relationships: [
+          {
+            foreignKeyName: 'house_versions_house_id_fkey'
+            columns: ['house_id']
+            isOneToOne: false
+            referencedRelation: 'houses'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'house_versions_restored_from_fkey'
+            columns: ['restored_from']
+            isOneToOne: false
+            referencedRelation: 'house_versions'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       house_shares: {
         Row: {
           id: string

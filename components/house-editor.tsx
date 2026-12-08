@@ -1,8 +1,10 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -23,13 +25,17 @@ import type { Lang } from '@/lib/i18n'
 import type { HouseStatus, Json } from '@/lib/supabase/database.types'
 import { Icon } from './icons'
 import { StatusBadge } from './status-badge'
+import { joinNotice } from './versions-panel-state'
 import { ViewerHost, type ViewerHandle, type ViewerHostText } from './viewer-host'
 
 // 집 화면의 틀: 집 줄(목록으로, 제목, 상태, 탭, 저장) + 패널 자리 + 뷰어.
-// 패널 자리(위에서부터): scopePanel(도장 범위, 2026-12-04) → reviewPanel(확인할 항목) → notesPanel(내부 메모) → sharePanel(공유 링크) → editPanel(천장고 수정) →
+// 패널 자리(위에서부터): scopePanel(도장 범위, 2026-12-04) → reviewPanel(확인할 항목) → notesPanel(내부 메모) → sharePanel(공유 링크) →
+// versionsPanel(저장 기록, 5단계 묶음 6) → editPanel(천장고 수정) →
 // sourcePanel(방·개구부 수정, 4단계 작업 E) → overlayPanel(도면 겹쳐 보기, 4단계 작업 E).
 // 각 자리에는 클라이언트 컴포넌트를 넣고, 편집 상태가 필요하면 useHouseEditor()로 읽고 바꾼다.
 // 확인 표시(review.resolved)도 편집 상태다: 바꾸면 저장 버튼이 켜지고, 저장할 때 resolved id 목록만 보낸다.
+// 저장본으로 되돌리면(replaceHouse) 편집 상태를 서버에서 다시 읽은 값으로 통째로 바꾼다. 편집 패널(범위·확인·천장고·원본·겹쳐 보기)은
+// 자기 입력 칸을 들고 있으므로 다시 올린다(revision key). 메모·공유·저장 기록 패널은 집 저장과 별개라 그대로 둔다.
 
 export type HouseEditorText = {
   back: string
@@ -48,6 +54,8 @@ export type HouseEditorText = {
   confirm: string
   revert: string
   saveFailed: string
+  /** 저장은 됐지만 저장 기록(house_versions)에 남기지 못했을 때 저장 알림에 덧붙이는 글. */
+  historyNotSaved: string
   leaveConfirm: string
   /** 초안을 확인 완료로 저장할 때 남은 항목이 있으면 묻는 글. {n}에 남은 수가 들어간다. */
   confirmRemaining: string
@@ -76,6 +84,14 @@ export type HouseEditorContextValue = {
   /** 도면 장 목록(getHouse가 준 것, 이 화면에서는 바꾸지 않는다). */
   sheets: Sheet[]
   dirty: boolean
+  /** 저장하는 중이면 true(그동안 되돌리기를 막는다). */
+  saving: boolean
+  /** 저장본으로 되돌리는 중이면 true(그동안 저장·상태 버튼을 잠근다). */
+  restoring: boolean
+  /** 저장 기록 패널이 되돌리기를 시작하고 끝낼 때 부른다. */
+  setRestoring(restoring: boolean): void
+  /** 저장이 성공할 때마다 1씩 오른다. 저장 기록 패널이 보고 목록을 다시 읽는다. */
+  saveSeq: number
   /** 뷰어 핸들(setView·getView·focus 등). 뷰어가 올라가기 전과 다시 올리는 동안에는 null. */
   viewer: RefObject<ViewerHandle | null>
   /** 뷰어를 감싼 요소. 패널에서 뷰어로 스크롤할 때 쓴다. */
@@ -84,8 +100,16 @@ export type HouseEditorContextValue = {
   setResolved(id: string, done: boolean): void
   /** 도장 설정(범위·제외·옵션 항목)을 바꾼다. 뷰어에도 넣는다(뷰어 안에서 바뀐 것은 자동으로 들어온다). */
   updateEstimate(estimate: Estimate): void
-  /** 고친 집 원본과 previewModel로 만든 모델을 함께 바꾼다. 뷰어는 보기 상태를 이어 다시 올라간다. */
+  /**
+   * 고친 집 원본과 previewModel로 만든 모델을 함께 바꾼다. 뷰어는 보기 상태를 이어 다시 올라간다.
+   * 되돌리기(replaceHouse) 전에 받은 함수로 부르면 무시한다(되돌리기 전에 시작한 다시 계산이 늦게 끝난 경우).
+   */
   updateSource(source: Json, model: RenderModel): void
+  /**
+   * 서버에서 다시 읽은 집(getHouse)으로 편집 상태를 통째로 바꾼다(저장본으로 되돌린 뒤).
+   * 원본·모델·도장 설정·상태·확인 표시가 저장된 값이 되고 저장 버튼은 꺼진다. 뷰어는 보기 상태를 이어 다시 올라간다.
+   */
+  replaceHouse(house: EditableHouse): void
 }
 
 const HouseEditorContext = createContext<HouseEditorContextValue | null>(null)
@@ -114,7 +138,7 @@ function resolvedKey(resolved: Record<string, true>): string {
   return Object.keys(resolved).sort().join('\n')
 }
 
-type SaveState = { kind: 'idle' } | { kind: 'saved' } | { kind: 'error'; message: string }
+type SaveState = { kind: 'idle' } | { kind: 'saved'; historySaved: boolean } | { kind: 'error'; message: string }
 
 const buttonBase =
   'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-[7px] whitespace-nowrap rounded-[var(--r-button)] px-[14px] font-semibold ' +
@@ -131,6 +155,7 @@ export function HouseEditor({
   notesPanel,
   editPanel,
   sharePanel,
+  versionsPanel,
   sourcePanel,
   overlayPanel,
 }: {
@@ -143,6 +168,8 @@ export function HouseEditor({
   editPanel?: ReactNode
   /** 작업 7: 공유 링크 패널. */
   sharePanel?: ReactNode
+  /** 5단계 묶음 6: 저장 기록 패널(공유 링크 아래). */
+  versionsPanel?: ReactNode
   /** 도장 범위 패널(계획 2026-12-04 작업 4). 맨 위에 놓는다. */
   scopePanel?: ReactNode
   /** 4단계 작업 C: 확인할 항목 패널. */
@@ -162,7 +189,14 @@ export function HouseEditor({
   const [savedKey, setSavedKey] = useState(() => canonical(house.estimate))
   const [resolved, setResolvedMap] = useState(house.review.resolved)
   const [savedResolved, setSavedResolved] = useState(() => resolvedKey(house.review.resolved))
+  const [reviewItems, setReviewItems] = useState(house.review.items)
   const [sourceDirty, setSourceDirty] = useState(false)
+  const [saveSeq, setSaveSeq] = useState(0)
+  // 되돌릴 때마다 오른다. 편집 패널을 다시 올리는 key.
+  const [revision, setRevision] = useState(0)
+  const revisionRef = useRef(0)
+  const [restoring, setRestoring] = useState(false)
+  const router = useRouter()
   const [tab, setTab] = useState<'model' | 'quote'>(view.tab === 'quote' ? 'quote' : 'model')
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [saving, startSaving] = useTransition()
@@ -171,7 +205,6 @@ export function HouseEditor({
   // 저장하는 동안 원본이 또 바뀌었는지 알기 위한 번호.
   const sourceVersion = useRef(0)
 
-  const reviewItems = house.review.items
   const review = useMemo<Review>(() => ({ items: reviewItems, resolved }), [reviewItems, resolved])
   const remaining = reviewItems.filter((item) => !resolved[item.id]).length
   const dirty = sourceDirty || canonical(estimate) !== savedKey || resolvedKey(resolved) !== savedResolved
@@ -195,12 +228,39 @@ export function HouseEditor({
     setEstimate(next)
     viewerRef.current?.setEstimate(next)
   }, [])
-  const updateSource = useCallback((nextSource: Json, nextModel: RenderModel) => {
-    sourceVersion.current += 1
-    setSource(nextSource)
-    setModel(nextModel)
-    setSourceDirty(true)
-  }, [])
+  // 이 함수는 만든 때의 revision을 기억한다. 되돌린 뒤 편집 패널은 다시 올라가 새 함수를 받으므로,
+  // 옛 패널이 늦게 부르면(되돌리기 전에 시작한 다시 계산) 세대가 달라 버린다.
+  const updateSource = useCallback(
+    (nextSource: Json, nextModel: RenderModel) => {
+      if (revision !== revisionRef.current) return
+      sourceVersion.current += 1
+      setSource(nextSource)
+      setModel(nextModel)
+      setSourceDirty(true)
+    },
+    [revision],
+  )
+  const replaceHouse = useCallback(
+    (next: EditableHouse) => {
+      // 저장하는 중에 되돌리지는 않지만(패널이 막는다), 혹시 끝나지 않은 저장이 저장 여부를 덮지 않게 번호를 올린다.
+      sourceVersion.current += 1
+      setSource(next.source)
+      setModel(next.model)
+      setEstimate(next.estimate)
+      setSavedKey(canonical(next.estimate))
+      setStatus(next.status)
+      setReviewItems(next.review.items)
+      setResolvedMap(next.review.resolved)
+      setSavedResolved(resolvedKey(next.review.resolved))
+      setSourceDirty(false)
+      setSaveState({ kind: 'idle' })
+      revisionRef.current += 1
+      setRevision(revisionRef.current)
+      // 제목 등 편집기가 props로 바로 쓰는 값도 새로 받는다.
+      router.refresh()
+    },
+    [router],
+  )
 
   const handleViewerEstimate = useCallback((next: Estimate) => {
     setEstimate(next)
@@ -263,7 +323,8 @@ export function HouseEditor({
           setSavedResolved(resolvedKey(Object.fromEntries(sentResolved.map((id) => [id, true] as const))))
           setStatus(result.data.status)
           if (sourceVersion.current === version) setSourceDirty(false)
-          setSaveState({ kind: 'saved' })
+          setSaveState({ kind: 'saved', historySaved: result.data.historySaved })
+          setSaveSeq((n) => n + 1)
         } else {
           setSaveState({ kind: 'error', message: result.error.message })
         }
@@ -288,16 +349,43 @@ export function HouseEditor({
       review,
       sheets: house.sheets,
       dirty,
+      saving,
+      restoring,
+      setRestoring,
+      saveSeq,
       viewer: viewerRef,
       viewerBox: viewerBoxRef,
       setResolved,
       updateEstimate,
       updateSource,
+      replaceHouse,
     }),
-    [house.id, status, source, model, estimate, review, house.sheets, dirty, setResolved, updateEstimate, updateSource],
+    [
+      house.id,
+      status,
+      source,
+      model,
+      estimate,
+      review,
+      house.sheets,
+      dirty,
+      saving,
+      restoring,
+      saveSeq,
+      setResolved,
+      updateEstimate,
+      updateSource,
+      replaceHouse,
+    ],
   )
 
-  const statusText = saving ? text.saving : saveState.kind === 'saved' && !dirty ? text.saved : dirty ? text.unsaved : ''
+  const statusText = saving
+    ? text.saving
+    : saveState.kind === 'saved' && !dirty
+      ? joinNotice(text.saved, !saveState.historySaved && text.historyNotSaved)
+      : dirty
+        ? text.unsaved
+        : ''
   const statusLabel = status === 'confirmed' ? text.statusConfirmed : text.statusDraft
 
   return (
@@ -357,7 +445,7 @@ export function HouseEditor({
             <button
               type="button"
               onClick={() => save(status)}
-              disabled={!dirty || saving}
+              disabled={!dirty || saving || restoring}
               className={`${buttonBase} bg-deep text-[var(--on-deep)]`}
             >
               {saving ? text.saving : text.save}
@@ -365,7 +453,7 @@ export function HouseEditor({
             <button
               type="button"
               onClick={() => save(status === 'confirmed' ? 'draft' : 'confirmed')}
-              disabled={saving}
+              disabled={saving || restoring}
               className={`${buttonBase} border border-[var(--line-control)] bg-[var(--surface-white)] text-ink`}
             >
               <Icon name={status === 'confirmed' ? 'draft' : 'check'} size={15} />
@@ -389,15 +477,20 @@ export function HouseEditor({
         ) : null}
       </div>
 
-      {scopePanel || reviewPanel || notesPanel || sharePanel || editPanel || sourcePanel || overlayPanel ? (
+      {scopePanel || reviewPanel || notesPanel || sharePanel || versionsPanel || editPanel || sourcePanel || overlayPanel ? (
         <div className="mx-auto grid w-full max-w-[1560px] gap-3 px-[clamp(16px,3.4vw,64px)] pt-3 max-[950px]:px-[18px] max-[430px]:px-[10px]">
-          {scopePanel}
-          {reviewPanel}
+          <Fragment key={`edit-top-${revision}`}>
+            {scopePanel}
+            {reviewPanel}
+          </Fragment>
           {notesPanel}
           {sharePanel}
-          {editPanel}
-          {sourcePanel}
-          {overlayPanel}
+          {versionsPanel}
+          <Fragment key={`edit-bottom-${revision}`}>
+            {editPanel}
+            {sourcePanel}
+            {overlayPanel}
+          </Fragment>
         </div>
       ) : null}
 

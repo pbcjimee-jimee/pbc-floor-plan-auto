@@ -5,9 +5,21 @@ import { z } from 'zod'
 import { requireUser } from '@/lib/auth/session'
 import { generateModel, renderModelSchema, type RenderModel } from '@/lib/generator/client'
 import { estimateSchema, parseEstimate, emptyEstimate, type Estimate } from '@/lib/houses/estimate'
+import {
+  asJson,
+  errorMessages as messages,
+  generate,
+  insertVersions,
+  jsonObject,
+  sourceColumns,
+  sourceSchema,
+  SUMMARY_COLUMNS,
+  toSummary,
+  type VersionInsert,
+} from '@/lib/houses/house-save'
 import { MAX_REVIEW_ITEMS, parseReview, type Review } from '@/lib/houses/review'
 import { parseSheets, type Sheet } from '@/lib/houses/sheets'
-import { getLang, getMessages } from '@/lib/i18n'
+import { resolvedIds } from '@/lib/houses/versions'
 import type { HouseStatus, Json } from '@/lib/supabase/database.types'
 import { createClient } from '@/lib/supabase/server'
 import { fail, ok, type Result } from './types'
@@ -15,13 +27,7 @@ import { fail, ok, type Result } from './types'
 // 집 저장·목록·열기(작업 5). 모든 DB 접근은 로그인한 사용자의 클라이언트(RLS)로 한다.
 // 순서는 언제나 requireUser() → Zod 검증 → (생성기) → DB.
 // 저장할 때 클라이언트가 보낸 표시 모델은 받지 않는다. 서버가 source로 다시 만든다(Review Focus 2).
-//
-// 본문 크기: Server Action 요청 본문의 기본 한도는 1 MB다(next.config의 serverActions.bodySizeLimit,
-// node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/serverActions.md).
-// 집 원본은 약 30 KB, 도장 설정은 수 KB라 기본 한도로 충분하므로 한도를 바꾸지 않는다.
-// 생성기 서비스의 한도(2 MB)보다 먼저 아래 MAX_SOURCE_BYTES로 막는다.
-
-const MAX_SOURCE_BYTES = 900 * 1024
+// 집 원본 스키마·본문 크기 한도·생성기 도우미는 lib/houses/house-save.ts(되돌리기와 함께 쓴다).
 
 export type HouseSummary = {
   id: string
@@ -42,30 +48,7 @@ export type HouseDetail = HouseSummary & {
   sheets: Sheet[]
 }
 
-const SUMMARY_COLUMNS = 'id, title, locality, status, updated_at'
-
-type SummaryRow = { id: string; title: string; locality: string | null; status: HouseStatus; updated_at: string }
-
-function toSummary(row: SummaryRow): HouseSummary {
-  return { id: row.id, title: row.title, locality: row.locality, status: row.status, updatedAt: row.updated_at }
-}
-
 const idSchema = z.uuid()
-
-// 집 원본은 생성기가 자세히 검사한다. 여기서는 제목·지역을 읽을 만큼만 본다.
-const sourceSchema = z
-  .looseObject({
-    meta: z.looseObject({
-      id: z.string().trim().min(1).max(200),
-      title: z.string().trim().min(1).max(300),
-      locality: z.string().max(300).nullish(),
-    }),
-  })
-  .refine((value) => new TextEncoder().encode(JSON.stringify(value)).length <= MAX_SOURCE_BYTES, {
-    message: 'source가 너무 큽니다',
-  })
-
-type Source = z.infer<typeof sourceSchema>
 
 // model·review 키는 일부러 없다. z.object는 모르는 키를 버리므로 섞여 온 model·항목 문구는 무시된다.
 // resolved: 확인한 항목 id들. 주면 저장된 review.items는 그대로 두고 resolved만 바꾼다. 주지 않으면 review를 건드리지 않는다.
@@ -75,29 +58,6 @@ const saveInputSchema = z.object({
   status: z.enum(['draft', 'confirmed']),
   resolved: z.array(z.string().min(1).max(60)).max(MAX_REVIEW_ITEMS).optional(),
 })
-
-async function messages() {
-  return getMessages(await getLang()).errors
-}
-
-/** 생성기 결과를 action 결과로. 'house'는 서비스 메시지 그대로, 그 밖에는 화면 문구로 바꾼다. */
-async function generate(source: Source): Promise<Result<RenderModel>> {
-  const generated = await generateModel(source)
-  if (generated.ok || generated.error.code === 'house') return generated
-  return fail('generator', (await messages()).generator)
-}
-
-// DB의 jsonb 칸에 넣는 값. JSON에서 읽은 값이므로 그대로 JSON이다.
-function asJson(value: unknown): Json {
-  return value as Json
-}
-
-function sourceColumns(source: Source) {
-  return {
-    title: source.meta.title.trim(),
-    locality: source.meta.locality?.trim() || null,
-  }
-}
 
 /** 집 목록. 크고 목록에 필요 없는 source·model·estimate는 읽지 않는다. */
 export async function listHouses(): Promise<Result<HouseSummary[]>> {
@@ -213,17 +173,52 @@ export async function previewModel(source: unknown): Promise<Result<RenderModel>
   return generate(parsed.data)
 }
 
+type Db = Awaited<ReturnType<typeof createClient>>
+
+/**
+ * 저장 전에 그 집의 저장 기록을 본다. 기록이 이미 있으면 [], 하나도 없으면 저장 전 상태를 담은 initial 한 줄,
+ * 읽지 못하면(표가 없는 경우 포함) null: 이번 저장은 기록하지 않는다(처음 상태가 두 번 들어가는 것보다 빠지는 편이 낫다).
+ * 던지지 않는다.
+ */
+async function initialRows(supabase: Db, houseId: string, stored: { estimate: Json; review: Json }): Promise<VersionInsert[] | null> {
+  try {
+    const history = await supabase.from('house_versions').select('id').eq('house_id', houseId).limit(1)
+    if (history.error || !history.data) return null
+    if (history.data.length > 0) return []
+    const before = await supabase.from('houses').select('source, status, title, locality').eq('id', houseId).maybeSingle()
+    if (before.error || !before.data) return null
+    return [
+      {
+        house_id: houseId,
+        kind: 'initial',
+        status: before.data.status,
+        title: before.data.title,
+        locality: before.data.locality,
+        source: before.data.source,
+        estimate: jsonObject(stored.estimate),
+        resolved: resolvedIds(stored.review),
+      },
+    ]
+  } catch {
+    return null
+  }
+}
+
 /**
  * 집을 저장한다. 표시 모델은 받지 않고 source로 다시 만들어 source·model·estimate·status·title·locality를
  * 한 번의 update로 쓴다. 생성기가 실패하면 DB를 부르지 않는다. 0행(없는 집·권한 없음)이면 실패다.
  * 저장된 estimate를 먼저 읽어, 이 앱이 읽지 않는 칸(Calculate 브랜치의 단가·횟수·도포율·문짝 방식)은 그대로 두고
  * exclude·items만 바꾼다(저장 한 번으로 예전 단가가 지워지지 않게).
  * resolved를 주면 저장된 review의 항목은 그대로 두고 resolved만 바꿔 같은 update에 넣는다(없는 id는 버린다).
+ *
+ * 저장 기록(house_versions): update가 성공한 뒤에 save 한 줄을 넣는다. 그 집의 기록이 하나도 없으면 저장 전 상태를
+ * initial로 먼저 넣는다(update 전에 읽어 둔 값). 기록을 읽거나 넣지 못해도(표가 아직 없어도) 저장은 성공이고
+ * historySaved가 false다(코드 배포와 DB 적용의 순서가 바뀌어도 저장이 막히지 않게).
  */
 export async function saveHouse(
   id: string,
   input: { source: unknown; estimate: unknown; status: HouseStatus; resolved?: string[] },
-): Promise<Result<HouseSummary>> {
+): Promise<Result<HouseSummary & { historySaved: boolean }>> {
   await requireUser()
   const t = await messages()
   const parsedId = idSchema.safeParse(id)
@@ -243,22 +238,23 @@ export async function saveHouse(
     const stored = await supabase.from('houses').select('estimate, review').eq('id', parsedId.data).maybeSingle()
     if (stored.error) return fail('internal', t.internal)
     if (!stored.data) return fail('not_found', t.notFound)
-    const kept = stored.data.estimate
-    const otherKeys = kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}
+    const merged = { ...jsonObject(stored.data.estimate), ...estimate }
     let review: Review | null = null
     if (resolved) {
       const { items } = parseReview(stored.data.review)
       // parseReview가 저장된 항목에 있는 id만 남긴다.
       review = parseReview({ items, resolved: Object.fromEntries(resolved.map((itemId) => [itemId, true])) })
     }
+    const initial = await initialRows(supabase, parsedId.data, stored.data)
+    const columns = sourceColumns(source)
     const { data, error } = await supabase
       .from('houses')
       .update({
-        ...sourceColumns(source),
+        ...columns,
         status,
         source: asJson(source),
         model: asJson(model.data),
-        estimate: asJson({ ...otherKeys, ...estimate }),
+        estimate: asJson(merged),
         ...(review ? { review: asJson(review) } : {}),
       })
       .eq('id', parsedId.data)
@@ -266,7 +262,22 @@ export async function saveHouse(
     if (error) return fail('internal', t.internal)
     if (!data || data.length === 0) return fail('not_found', t.notFound)
     revalidatePath('/houses')
-    return ok(toSummary(data[0]))
+
+    const historySaved =
+      initial !== null &&
+      (await insertVersions(supabase, [
+        ...initial,
+        {
+          house_id: parsedId.data,
+          kind: 'save',
+          status,
+          ...columns,
+          source: asJson(source),
+          estimate: asJson(merged),
+          resolved: review ? Object.keys(review.resolved) : resolvedIds(stored.data.review),
+        },
+      ]))
+    return ok({ ...toSummary(data[0]), historySaved })
   } catch {
     return fail('internal', t.internal)
   }

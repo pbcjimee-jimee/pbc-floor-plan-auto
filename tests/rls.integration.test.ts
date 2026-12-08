@@ -326,6 +326,93 @@ describe.skipIf(!configured)('RLS 통합 시험(실제 Supabase, service role �
     expect(left.data).toHaveLength(0)
   })
 
+  // 저장 기록(5단계 묶음 6, supabase/migrations/20261208000000_house_versions.sql).
+  it('house_versions: 직원이 넣고 읽으며(쓴 사람은 서버가 적는다) 고치기·지우기는 거절, 31개째를 넣으면 가장 오래된 것이 지워지고, 집을 지우면 함께 사라진다', async () => {
+    const houseId = await staffHouse('versions')
+    const otherHouseId = await staffHouse('versions-other')
+    const staff = users.staff.client
+    const admin = users.admin.client
+    const row = (house: string, n: number) => ({
+      house_id: house,
+      kind: 'save' as const,
+      status: 'draft' as const,
+      title: `v${n}`,
+      source: { rls: run, n },
+      estimate: {},
+      resolved: [],
+    })
+
+    // 남의 이름·이메일로 넣어도 서버가 로그인한 사람으로 적는다.
+    const first = await staff
+      .from('house_versions')
+      .insert({ ...row(houseId, 0), author: 'forged@example.test', created_by: users.admin.id })
+      .select('id, author, created_by')
+      .single()
+    expect(first.error).toBeNull()
+    if (!first.data) throw new Error('저장본을 넣지 못했다')
+    expect(first.data).toMatchObject({ author: accounts.staff.email, created_by: users.staff.id })
+    const other = await staff.from('house_versions').insert(row(otherHouseId, 0)).select('id').single()
+    expect(other.error).toBeNull()
+
+    // anon은 읽지도 넣지도 못한다.
+    const anonRead = await anon.from('house_versions').select('id').eq('house_id', houseId)
+    expect(anonRead.data ?? []).toHaveLength(0)
+    expect((await anon.from('house_versions').insert(row(houseId, 99))).error).not.toBeNull()
+
+    // 모르는 종류, 배열이 아닌 resolved, 객체가 아닌 source는 DB가 거절한다.
+    expect((await staff.from('house_versions').insert({ ...row(houseId, 98), kind: 'merge' as never })).error).not.toBeNull()
+    expect((await staff.from('house_versions').insert({ ...row(houseId, 97), resolved: {} })).error).not.toBeNull()
+    expect((await staff.from('house_versions').insert({ ...row(houseId, 96), source: [] })).error).not.toBeNull()
+
+    // 고치기·지우기 권한이 없다(admin도). Update 타입이 비어 있어 타입을 속여 보낸다.
+    for (const client of [staff, admin]) {
+      const edit = await client
+        .from('house_versions')
+        .update({ title: 'edited' } as never)
+        .eq('id', first.data.id)
+        .select('id')
+      expect(edit.error).not.toBeNull()
+      const removed = await client.from('house_versions').delete().eq('id', first.data.id).select('id')
+      expect(removed.error).not.toBeNull()
+    }
+    const kept = await staff.from('house_versions').select('title').eq('id', first.data.id).single()
+    expect(kept.data?.title).toBe('v0')
+
+    // 30개를 더 넣으면(모두 31개) 가장 오래된 것이 지워지고 30개가 남는다. 다른 집의 기록은 그대로다.
+    for (let n = 1; n <= 30; n++) {
+      const added = await staff.from('house_versions').insert(row(houseId, n))
+      expect(added.error).toBeNull()
+    }
+    const left = await staff
+      .from('house_versions')
+      .select('id, title')
+      .eq('house_id', houseId)
+      .order('created_at', { ascending: false })
+    expect(left.data).toHaveLength(30)
+    expect(left.data?.map((r) => r.id)).not.toContain(first.data.id)
+    expect(left.data?.[0]?.title).toBe('v30')
+    const otherLeft = await staff.from('house_versions').select('id').eq('house_id', otherHouseId)
+    expect(otherLeft.data).toEqual([{ id: other.data?.id }])
+
+    // 되돌림 줄은 저장본을 가리키고, 가리키던 저장본이 밀려 지워지면 null이 된다.
+    const oldest = left.data?.[29]?.id as string
+    const restored = await staff
+      .from('house_versions')
+      .insert({ ...row(houseId, 31), kind: 'restore', restored_from: oldest })
+      .select('id')
+      .single()
+    expect(restored.error).toBeNull()
+    // insert의 returning은 정리 트리거 전 값이라 다시 읽는다.
+    const reread = await staff.from('house_versions').select('restored_from').eq('id', restored.data?.id ?? '').single()
+    expect(reread.data).toEqual({ restored_from: null })
+    expect((await staff.from('house_versions').select('id').eq('id', oldest)).data).toHaveLength(0)
+
+    // 집을 지우면 기록도 사라진다(on delete cascade).
+    expect((await admin.from('houses').delete().eq('id', houseId).select('id')).data).toEqual([{ id: houseId }])
+    const gone = await admin.from('house_versions').select('id').eq('house_id', houseId)
+    expect(gone.data).toHaveLength(0)
+  })
+
   // 5단계 작업 7: 새 도면 분석의 기본 금액 상한. analysis_config는 직원도 고치는 표라(에이전트·환경 ID), 이 칸만 트리거가 admin으로 막는다.
   it('analysis_config.default_budget_cents: staff는 읽지만 바꾸지 못하고(다른 칸은 고친다), admin은 범위 안에서 바꾼다', async () => {
     const staff = users.staff.client

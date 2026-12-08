@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Supabase·생성기·세션은 가짜다. DB 호출은 테이블과 메서드 사슬을 기록한다.
 
-type Call = { method: string; args: unknown[] }
+type Call = { table: string; method: string; args: unknown[] }
 type DbResult = { data: unknown; error: unknown }
 
 const fake = vi.hoisted(() => ({
@@ -55,19 +55,39 @@ function makeModel(n: number) {
 }
 
 const generated = makeModel(42)
+const SUMMARY_SELECT = 'id, title, locality, status, updated_at'
 const summaryRow = { id: ID, title: '4 Bellara Avenue', locality: 'North Narrabeen, NSW', status: 'draft', updated_at: UPDATED }
 
-function queryBuilder() {
+function queryBuilder(table: string) {
   const builder: Record<string, unknown> = {}
   for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'order', 'limit', 'single', 'maybeSingle']) {
     builder[method] = (...args: unknown[]) => {
-      fake.calls.push({ method, args })
+      fake.calls.push({ table, method, args })
       return builder
     }
   }
   builder.then = (resolve: (value: DbResult) => unknown, reject: (reason: unknown) => unknown) =>
     Promise.resolve(fake.results.shift() ?? fake.result).then(resolve, reject)
   return builder
+}
+
+/** 그 표에 대한 호출의 메서드 이름(차례대로) */
+function methodsOn(table: string): string[] {
+  return fake.calls.filter((c) => c.table === table).map((c) => c.method)
+}
+
+/** 그 표에 넣은 값들(차례대로) */
+function insertsInto(table: string): unknown[] {
+  return fake.calls.filter((c) => c.table === table && c.method === 'insert').map((c) => c.args[0])
+}
+
+// saveHouse의 DB 결과 차례: 저장된 값 읽기 → 기록이 있는지 → (기록이 없으면 저장 전 상태 읽기) → update → 기록 넣기.
+const HAS_HISTORY: DbResult = { data: [{ id: 'v-old' }], error: null }
+const INSERTED: DbResult = { data: null, error: null }
+
+/** 기록이 이미 있는 집의 저장 결과 차례 */
+function saveResults(stored: unknown): DbResult[] {
+  return [{ data: stored, error: null }, HAS_HISTORY, { data: [summaryRow], error: null }, INSERTED]
 }
 
 function callArgs(method: string): unknown[] {
@@ -91,7 +111,7 @@ beforeEach(() => {
   fake.createClient.mockImplementation(async () => ({
     from: (table: string) => {
       fake.tables.push(table)
-      return queryBuilder()
+      return queryBuilder(table)
     },
     storage: {
       from: (bucket: string) => {
@@ -118,11 +138,12 @@ describe('saveHouse', () => {
 
     expect(result).toEqual({
       ok: true,
-      data: { id: ID, title: '4 Bellara Avenue', locality: 'North Narrabeen, NSW', status: 'draft', updatedAt: UPDATED },
+      data: { id: ID, title: '4 Bellara Avenue', locality: 'North Narrabeen, NSW', status: 'draft', updatedAt: UPDATED, historySaved: true },
     })
     expect(fake.generateModel).toHaveBeenCalledTimes(1)
     expect(fake.generateModel).toHaveBeenCalledWith(source)
-    expect(fake.tables).toEqual(['houses', 'houses']) // 저장된 estimate 읽기 + update
+    // 저장된 estimate 읽기 → 기록이 있는지 → update → 기록 넣기
+    expect(fake.tables).toEqual(['houses', 'house_versions', 'houses', 'house_versions'])
     expect(fake.calls.filter((c) => c.method === 'update')).toHaveLength(1)
     const [payload] = callArgs('update') as [Record<string, unknown>]
     expect(payload).toEqual({
@@ -143,6 +164,7 @@ describe('saveHouse', () => {
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error.code).toBe('not_found')
     expect(fake.revalidatePath).not.toHaveBeenCalled()
+    expect(insertsInto('house_versions')).toEqual([])
   })
 
   it('DB 오류면 실패이고 오류 내용을 내보내지 않는다', async () => {
@@ -182,18 +204,17 @@ describe('saveHouse의 확인 표시(resolved)', () => {
   }
 
   it('저장된 항목은 그대로 두고 resolved만 바꾼다(없는 id는 버린다)', async () => {
-    fake.results = [{ data: { review: storedReview }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ review: storedReview })
     const result = await saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft', resolved: ['R1', 'R9'] })
     expect(result.ok).toBe(true)
-    expect(fake.tables).toEqual(['houses', 'houses'])
-    expect(fake.calls.map((c) => c.method)).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
+    expect(methodsOn('houses')).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
     expect(callArgs('select')).toEqual(['estimate, review'])
     const [payload] = callArgs('update') as [{ review: unknown }]
     expect(payload.review).toEqual({ items: storedReview.items, resolved: { R1: true } })
   })
 
   it('클라이언트가 항목 문구나 review를 섞어 보내도 저장된 문구를 쓴다', async () => {
-    fake.results = [{ data: { review: storedReview }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ review: storedReview })
     const forged = {
       source,
       estimate: emptyEstimate(),
@@ -210,9 +231,9 @@ describe('saveHouse의 확인 표시(resolved)', () => {
   })
 
   it('resolved를 주지 않으면 review를 update에 넣지 않는다', async () => {
-    fake.results = [{ data: { estimate: {}, review: storedReview }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ estimate: {}, review: storedReview })
     await saveHouse(ID, { source, estimate: emptyEstimate(), status: 'draft' })
-    expect(fake.calls.map((c) => c.method)).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
+    expect(methodsOn('houses')).toEqual(['select', 'eq', 'maybeSingle', 'update', 'eq', 'select'])
     const [payload] = callArgs('update') as [Record<string, unknown>]
     expect(payload).not.toHaveProperty('review')
   })
@@ -221,7 +242,7 @@ describe('saveHouse의 확인 표시(resolved)', () => {
   // 저장할 때 그 칸을 지우면 되돌릴 수 없으므로 그대로 두고 exclude·items만 바꾼다.
   it('저장된 estimate의 다른 칸(단가 등)은 그대로 두고 exclude·items만 바꾼다', async () => {
     const stored = { rates: { walls: 25, ceil: null }, doorMode: 'count', coats: { walls: 3 }, spread: 12, exclude: ['*|*|eaves'], items: [] }
-    fake.results = [{ data: { estimate: stored, review: null }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ estimate: stored, review: null })
     const result = await saveHouse(ID, { source, estimate: { exclude: ['0|bed1|walls'], items: [] }, status: 'draft' })
     expect(result.ok).toBe(true)
     const [payload] = callArgs('update') as [{ estimate: unknown }]
@@ -229,7 +250,7 @@ describe('saveHouse의 확인 표시(resolved)', () => {
   })
 
   it('저장된 estimate가 객체가 아니면(손으로 고친 행) 보낸 값만 쓴다', async () => {
-    fake.results = [{ data: { estimate: 'broken', review: null }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ estimate: 'broken', review: null })
     await saveHouse(ID, { source, estimate: { exclude: [], items: [] }, status: 'draft' })
     const [payload] = callArgs('update') as [{ estimate: unknown }]
     expect(payload.estimate).toEqual({ exclude: [], items: [] })
@@ -251,6 +272,172 @@ describe('saveHouse의 확인 표시(resolved)', () => {
     const result = await saveHouse(ID, input as unknown as Parameters<typeof saveHouse>[1])
     expect(result.ok === false && result.error.fields).toContain('resolved')
     expect(fake.createClient).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveHouse의 저장 기록(house_versions)', () => {
+  const storedReview = {
+    items: [
+      { id: 'R1', severity: 'check', where: {}, message: { ko: '1' } },
+      { id: 'R2', severity: 'site', where: {}, message: { ko: '2' } },
+    ],
+    resolved: { R2: true },
+  }
+  const storedEstimate = { scope: ['walls'], rates: { walls: 25 }, exclude: ['*|*|eaves'], items: [] }
+  const before = { source: { format: 1, meta: { id: 'old', title: 'Old title' } }, status: 'confirmed', title: 'Old title', locality: null }
+  const input = { source, estimate: { exclude: ['0|bed1|walls'], items: [] }, status: 'draft' as const, resolved: ['R1'] }
+
+  /** update가 불린 차례(전체 호출 중) */
+  function updateIndex() {
+    return fake.calls.findIndex((c) => c.method === 'update')
+  }
+
+  it('기록이 있으면 update가 성공한 뒤 save 한 줄만 넣고 historySaved: true', async () => {
+    fake.results = saveResults({ estimate: storedEstimate, review: storedReview })
+    const result = await saveHouse(ID, input)
+    expect(result.ok && result.data.historySaved).toBe(true)
+    expect(methodsOn('house_versions')).toEqual(['select', 'eq', 'limit', 'insert'])
+    expect(fake.calls.find((c) => c.table === 'house_versions')?.args).toEqual(['id'])
+    expect(fake.calls.filter((c) => c.table === 'house_versions' && c.method === 'eq').map((c) => c.args)).toEqual([['house_id', ID]])
+    expect(insertsInto('house_versions')).toEqual([
+      {
+        house_id: ID,
+        kind: 'save',
+        status: 'draft',
+        title: '4 Bellara Avenue',
+        locality: 'North Narrabeen, NSW',
+        source,
+        // update에 쓴 값(저장된 다른 칸과 합친 값) 그대로
+        estimate: { ...storedEstimate, exclude: ['0|bed1|walls'], items: [] },
+        resolved: ['R1'],
+      },
+    ])
+    const insertAt = fake.calls.findIndex((c) => c.method === 'insert')
+    expect(insertAt).toBeGreaterThan(updateIndex())
+    // 저장 전 상태(source)는 읽지 않는다.
+    expect(fake.calls.filter((c) => c.table === 'houses' && c.method === 'select').map((c) => c.args[0])).toEqual([
+      'estimate, review',
+      SUMMARY_SELECT,
+    ])
+  })
+
+  it('resolved를 주지 않으면 저장된 확인 표시를 기록한다', async () => {
+    fake.results = saveResults({ estimate: {}, review: storedReview })
+    await saveHouse(ID, { source, estimate: { exclude: [], items: [] }, status: 'draft' })
+    const [row] = insertsInto('house_versions') as [{ resolved: unknown }]
+    expect(row.resolved).toEqual(['R2'])
+  })
+
+  it('기록이 하나도 없으면 저장 전 상태를 initial로 먼저 넣고, 그다음 save를 넣는다(둘 다 update 뒤)', async () => {
+    fake.results = [
+      { data: { estimate: storedEstimate, review: storedReview }, error: null },
+      { data: [], error: null },
+      { data: before, error: null },
+      { data: [summaryRow], error: null },
+      INSERTED,
+      INSERTED,
+    ]
+    const result = await saveHouse(ID, input)
+    expect(result.ok && result.data.historySaved).toBe(true)
+    expect(fake.tables).toEqual(['houses', 'house_versions', 'houses', 'houses', 'house_versions', 'house_versions'])
+    const selects = fake.calls.filter((c) => c.table === 'houses' && c.method === 'select').map((c) => c.args[0])
+    expect(selects[1]).toBe('source, status, title, locality')
+    const rows = insertsInto('house_versions')
+    expect(rows).toEqual([
+      {
+        house_id: ID,
+        kind: 'initial',
+        status: 'confirmed',
+        title: 'Old title',
+        locality: null,
+        source: before.source,
+        estimate: storedEstimate,
+        resolved: ['R2'],
+      },
+      expect.objectContaining({ kind: 'save', status: 'draft', source, resolved: ['R1'] }),
+    ])
+    const firstInsert = fake.calls.findIndex((c) => c.method === 'insert')
+    expect(firstInsert).toBeGreaterThan(updateIndex())
+  })
+
+  it('저장된 estimate가 객체가 아니면 initial의 도장 설정은 {}', async () => {
+    fake.results = [
+      { data: { estimate: 'broken', review: null }, error: null },
+      { data: [], error: null },
+      { data: before, error: null },
+      { data: [summaryRow], error: null },
+      INSERTED,
+      INSERTED,
+    ]
+    await saveHouse(ID, { source, estimate: { exclude: [], items: [] }, status: 'draft' })
+    const [initial] = insertsInto('house_versions') as [{ kind: string; estimate: unknown; resolved: unknown }]
+    expect(initial).toMatchObject({ kind: 'initial', estimate: {}, resolved: [] })
+  })
+
+  it.each([
+    ['표가 없다(PGRST205)', { data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.house_versions'" } }],
+    ['읽기 오류', { data: null, error: { code: '42501', message: 'permission denied' } }],
+  ])('기록 읽기에 실패하면(%s) 저장은 성공하고 기록은 넣지 않으며 historySaved: false', async (_name, failed) => {
+    fake.results = [{ data: { estimate: {}, review: null }, error: null }, failed, { data: [summaryRow], error: null }]
+    const result = await saveHouse(ID, input)
+    expect(result.ok).toBe(true)
+    expect(result.ok && result.data).toMatchObject({ id: ID, historySaved: false })
+    expect(fake.calls.filter((c) => c.method === 'update')).toHaveLength(1)
+    expect(insertsInto('house_versions')).toEqual([])
+    expect(fake.revalidatePath).toHaveBeenCalledWith('/houses')
+  })
+
+  it('저장 전 상태를 읽지 못하면 initial을 넣지 않고(save도 넣지 않는다) historySaved: false', async () => {
+    fake.results = [
+      { data: { estimate: {}, review: null }, error: null },
+      { data: [], error: null },
+      { data: null, error: { message: 'down' } },
+      { data: [summaryRow], error: null },
+    ]
+    const result = await saveHouse(ID, input)
+    expect(result.ok && result.data.historySaved).toBe(false)
+    expect(insertsInto('house_versions')).toEqual([])
+  })
+
+  it('save 넣기가 실패해도 저장은 성공하고 historySaved: false', async () => {
+    fake.results = [...saveResults({ estimate: {}, review: null }).slice(0, 3), { data: null, error: { message: 'insert failed' } }]
+    const result = await saveHouse(ID, input)
+    expect(result.ok).toBe(true)
+    expect(result.ok && result.data.historySaved).toBe(false)
+  })
+
+  it('initial 넣기가 실패하면 save는 넣지 않고 historySaved: false', async () => {
+    fake.results = [
+      { data: { estimate: {}, review: null }, error: null },
+      { data: [], error: null },
+      { data: before, error: null },
+      { data: [summaryRow], error: null },
+      { data: null, error: { message: 'insert failed' } },
+    ]
+    const result = await saveHouse(ID, input)
+    expect(result.ok && result.data.historySaved).toBe(false)
+    expect(insertsInto('house_versions')).toHaveLength(1)
+  })
+
+  it('기록 표에 닿다가 던져도 저장은 성공한다', async () => {
+    fake.createClient.mockImplementation(async () => ({
+      from: (table: string) => {
+        fake.tables.push(table)
+        if (table === 'house_versions') throw new Error('network')
+        return queryBuilder(table)
+      },
+    }))
+    fake.results = [{ data: { estimate: {}, review: null }, error: null }, { data: [summaryRow], error: null }]
+    const result = await saveHouse(ID, input)
+    expect(result.ok && result.data.historySaved).toBe(false)
+    expect(fake.calls.filter((c) => c.method === 'update')).toHaveLength(1)
+  })
+
+  it('update가 실패하면 기록을 넣지 않는다', async () => {
+    fake.results = [{ data: { estimate: {}, review: null }, error: null }, HAS_HISTORY, { data: null, error: { message: 'x' } }]
+    const result = await saveHouse(ID, input)
+    expect(result.ok === false && result.error.code).toBe('internal')
+    expect(insertsInto('house_versions')).toEqual([])
   })
 })
 
@@ -426,7 +613,7 @@ describe('getHouse: 예전 저장 모델(meta.gen < 2) 다시 만들기(Review F
 
 describe('saveHouse: 도장 범위(scope)', () => {
   it('scope가 든 도장 설정을 정리해 저장한다', async () => {
-    fake.results = [{ data: { estimate: {}, review: null }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ estimate: {}, review: null })
     const result = await saveHouse(ID, {
       source,
       estimate: { scope: ['eaves', 'walls', 'walls', 'fascia'], exclude: [], items: [] },
@@ -447,14 +634,14 @@ describe('saveHouse: 도장 범위(scope)', () => {
 
   it('저장된 scope는 scope 칸이 없는 입력으로 저장해도 지워지지 않는다', async () => {
     const stored = { scope: ['ceil', 'skirt'], exclude: [], items: [] }
-    fake.results = [{ data: { estimate: stored, review: null }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ estimate: stored, review: null })
     await saveHouse(ID, { source, estimate: { exclude: ['0|bed1|walls'], items: [] }, status: 'draft' })
     const [payload] = callArgs('update') as [{ estimate: unknown }]
     expect(payload.estimate).toEqual({ scope: ['ceil', 'skirt'], exclude: ['0|bed1|walls'], items: [] })
   })
 
   it('빈 범위([])도 저장한다(저장된 범위를 덮는다)', async () => {
-    fake.results = [{ data: { estimate: { scope: ['walls'] }, review: null }, error: null }, { data: [summaryRow], error: null }]
+    fake.results = saveResults({ estimate: { scope: ['walls'] }, review: null })
     await saveHouse(ID, { source, estimate: { scope: [], exclude: [], items: [] }, status: 'draft' })
     const [payload] = callArgs('update') as [{ estimate: unknown }]
     expect(payload.estimate).toEqual({ scope: [], exclude: [], items: [] })

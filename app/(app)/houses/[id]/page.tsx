@@ -10,6 +10,7 @@ import { PaintScopePanel } from '@/components/paint-scope-panel'
 import { ReviewPanel } from '@/components/review-panel'
 import { SharePanel } from '@/components/share-panel'
 import { SourceEditor } from '@/components/source-editor'
+import { VersionsPanel } from '@/components/versions-panel'
 import { getHouse } from '@/lib/actions/houses'
 import { listNotes } from '@/lib/actions/notes'
 import { getShare } from '@/lib/actions/shares'
@@ -47,6 +48,7 @@ function levelNames(levels: unknown[], lang: 'ko' | 'en'): string[] {
 // 공유 패널(작업 7): 살아 있는 공유 링크(서버에서 읽은 처음 상태)와 링크 복사·끄기·새로 발급.
 // 메모 패널(5단계 작업 6): 직원만 보는 내부 메모. 서버에서 읽은 목록으로 시작하고 추가·수정·삭제는 바로 저장된다. 공유 화면에는 나가지 않는다.
 // 도장 범위 패널(2026-12-04 작업 4, 맨 위): 칠할 곳 고르기와 층별 외벽 재료. 범위는 저장 버튼으로 저장되고 공유 화면에도 간다.
+// 저장 기록 패널(5단계 묶음 6, 공유 링크 아래): 저장본 목록과 되돌리기. 처음 펼칠 때 목록을 읽는다. 공유 화면에는 나가지 않는다.
 // 확인할 항목 패널(4단계 작업 C): 분석 에이전트가 남긴 항목과 확인 표시. 공유 화면(/s/[token])에는 나가지 않는다.
 // 방·개구부 수정과 도면 겹쳐 보기(4단계 작업 E): 집 원본을 고쳐 다시 계산, 평면 도면 위에 방 직사각형. 공유 화면에는 나가지 않는다.
 export default async function HousePage({ params, searchParams }: Props) {
@@ -97,6 +99,7 @@ export default async function HousePage({ params, searchParams }: Props) {
         confirm: t.confirm,
         revert: t.revert,
         saveFailed: t.saveFailed,
+        historyNotSaved: t.historyNotSaved,
         leaveConfirm: t.leaveConfirm,
         confirmRemaining: t.confirmRemaining,
       }}
@@ -112,6 +115,12 @@ export default async function HousePage({ params, searchParams }: Props) {
       reviewPanel={<ReviewPanel text={messages.review} lang={lang} />}
       notesPanel={<NotesPanel initial={notes.ok ? notes.data : []} initialError={!notes.ok} lang={lang} text={messages.notes} />}
       sharePanel={<SharePanel initial={share.ok ? share.data : null} initialError={!share.ok} text={messages.share} />}
+      versionsPanel={
+        <VersionsPanel
+          lang={lang}
+          text={{ ...messages.versions, statusDraft: messages.houses.status.draft, statusConfirmed: messages.houses.status.confirmed }}
+        />
+      }
       editPanel={
         <section aria-label={t.editLabel} className="grid gap-3">
           <CeilingEditor text={messages.ceiling} lang={lang} levelNames={levelNames(model.meta.levels, lang)} />
