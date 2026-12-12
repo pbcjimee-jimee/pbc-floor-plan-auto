@@ -1,4 +1,7 @@
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const UNAVAILABLE_KO = '지금은 로그인 서버에 연결할 수 없습니다. 1~2분 뒤 다시 시도해 주세요.'
 
 const fake = vi.hoisted(() => ({
   lang: 'ko' as string | undefined,
@@ -6,6 +9,8 @@ const fake = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
   signOut: vi.fn(async () => ({ error: null })),
   profile: { is_active: true } as { is_active: boolean } | null,
+  profileError: null as { message: string } | null,
+  profileStatus: 200,
   redirect: vi.fn((path: string) => {
     throw new Error(`redirect:${path}`)
   }),
@@ -26,7 +31,9 @@ vi.mock('@/lib/supabase/server', () => ({
       auth: { signInWithPassword: fake.signInWithPassword, signOut: fake.signOut },
       from: vi.fn(() => ({
         select: vi.fn(() => ({
-          eq: vi.fn(() => ({ maybeSingle: vi.fn(async () => ({ data: fake.profile, error: null })) })),
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({ data: fake.profile, error: fake.profileError, status: fake.profileStatus })),
+          })),
         })),
       })),
     }
@@ -47,6 +54,29 @@ describe('signIn', () => {
     fake.lang = 'ko'
     fake.configured = true
     fake.profile = { is_active: true }
+    fake.profileError = null
+    fake.profileStatus = 200
+  })
+
+  it.each([
+    ['재시도할 수 있는 응답 오류(526)', new AuthRetryableFetchError('HTTP 526', 526)],
+    ['연결 실패', new AuthRetryableFetchError('fetch failed', 0)],
+    ['5xx API 오류', new AuthApiError('upstream', 503, undefined)],
+  ])('Supabase에 연결할 수 없으면(%s) 비밀번호가 틀렸다고 하지 않고 연결 문구를 돌려준다', async (_name, error) => {
+    fake.signInWithPassword.mockResolvedValueOnce({ data: { user: null }, error })
+    const result = await signIn(null, form({ email: 'staff@example.test', password: 'pw' }))
+    expect(result).toEqual({ ok: false, error: { code: 'unavailable', message: UNAVAILABLE_KO } })
+  })
+
+  it('로그인은 됐는데 프로필 조회가 연결 문제면 이 기기 세션만 지우고 연결 문구를 돌려준다', async () => {
+    fake.signInWithPassword.mockResolvedValueOnce({ data: { user: { id: 'u1' } }, error: null })
+    fake.profile = null
+    fake.profileError = { message: 'upstream' }
+    fake.profileStatus = 0
+    const result = await signIn(null, form({ email: 'staff@example.test', password: 'pw' }))
+    expect(result).toEqual({ ok: false, error: { code: 'unavailable', message: UNAVAILABLE_KO } })
+    expect(fake.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(fake.redirect).not.toHaveBeenCalled()
   })
 
   it.each([

@@ -41,7 +41,7 @@ function PageMessage({
         <Icon name="info" size={20} className="mt-[4px] flex-none text-deep" />
         <div className="grid min-w-0 gap-3">
           <div>
-            <h1 className="m-0 text-[20px] font-semibold text-deep">{title}</h1>
+            <h1 className="m-0 break-keep text-[20px] font-semibold text-deep">{title}</h1>
             <p className="m-0 mt-1 break-keep text-muted">{body}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">{children}</div>
@@ -65,6 +65,29 @@ export function NotFoundMessage({ text, standalone }: { text: PageErrorText; sta
       <Link href="/houses" className={linkButton}>
         {text.backToHouses}
       </Link>
+    </PageMessage>
+  )
+}
+
+/**
+ * Supabase가 응답하지 않을 때(app/unavailable). 서버 컴포넌트가 문구와 돌아갈 주소를 넘긴다.
+ * '다시 시도'는 화면 전체를 다시 불러 proxy·requireUser가 처음부터 다시 확인하게 한다.
+ */
+export function UnavailableMessage({ text, retryHref }: { text: Messages['unavailable']; retryHref: string }) {
+  return (
+    <PageMessage
+      title={text.title}
+      body={
+        <>
+          {text.body}
+          <span className="mt-2 block">{text.kept}</span>
+        </>
+      }
+      standalone
+    >
+      <a href={retryHref} className={linkButton}>
+        {text.retry}
+      </a>
     </PageMessage>
   )
 }

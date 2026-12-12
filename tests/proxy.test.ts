@@ -80,7 +80,7 @@ describe('proxy 길 나누기', () => {
     expect((await proxy(request('/'))).headers.get('location')).toBe('http://localhost:3210/login')
   })
 
-  it.each(['/s/abc', '/login', '/viewer/viewer.js', '/_next/static/chunks/app.js'])(
+  it.each(['/s/abc', '/login', '/unavailable', '/viewer/viewer.js', '/_next/static/chunks/app.js'])(
     '쿠키 없어도 %s는 통과시킨다',
     async (path) => {
       const response = await proxy(request(path))
@@ -90,7 +90,7 @@ describe('proxy 길 나누기', () => {
     },
   )
 
-  it.each(['/s/abc', '/viewer/viewer.js'])('세션 쿠키가 있어도 %s는 Supabase를 부르지 않는다', async (path) => {
+  it.each(['/s/abc', '/viewer/viewer.js', '/unavailable?next=%2Fhouses'])('세션 쿠키가 있어도 %s는 Supabase를 부르지 않는다', async (path) => {
     const response = await proxy(request(path, session))
     expect(response.status).toBe(200)
     expect(fake.createServerClient).not.toHaveBeenCalled()
@@ -199,12 +199,45 @@ describe('proxy 세션 갱신', () => {
     expect(response.headers.get('x-middleware-request-cookie')).not.toContain('base64-session')
   })
 
-  it.each(['network', 'throws'] as const)('%s 오류면 막지 않고 쿠키도 지우지 않는다', async (behaviour) => {
-    fake.behaviour = behaviour
+  it('Supabase에 연결할 수 없으면(network) 화면 이동은 안내 화면으로 보내고 쿠키는 지우지 않는다', async () => {
+    fake.behaviour = 'network'
+    const response = await proxy(request('/houses?sort=new', session))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('http://localhost:3210/unavailable?next=%2Fhouses%3Fsort%3Dnew')
+    expect(response.cookies.getAll()).toEqual([])
+  })
+
+  it('Supabase에 연결할 수 없어도 Server Action(POST)은 넘긴다', async () => {
+    fake.behaviour = 'network'
+    const response = await proxy(request('/houses/abc', session, 'POST'))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.cookies.getAll()).toEqual([])
+  })
+
+  it('쿠키 있는 /login인데 Supabase에 연결할 수 없으면 안내 화면으로 보낸다', async () => {
+    fake.behaviour = 'network'
+    const response = await proxy(request('/login', session))
+    expect(response.headers.get('location')).toBe('http://localhost:3210/unavailable?next=%2Fhouses')
+    expect(response.cookies.getAll()).toEqual([])
+  })
+
+  it('예상하지 못한 예외(throws)면 막지 않고 쿠키도 지우지 않는다', async () => {
+    fake.behaviour = 'throws'
     const response = await proxy(request('/houses', session))
     expect(response.status).toBe(200)
     expect(response.headers.get('location')).toBeNull()
     expect(response.cookies.getAll()).toEqual([])
+  })
+
+  it('Supabase 클라이언트에 장애 감지 fetch를 넘긴다', async () => {
+    await proxy(request('/houses', session))
+    expect(fake.createServerClient.mock.calls[0][2]).toMatchObject({ global: { fetch: expect.any(Function) } })
+  })
+
+  it('통과시킬 때 지금 주소를 요청 헤더(x-fpa-path)에 실어 requireUser가 안내 화면의 돌아갈 곳으로 쓴다', async () => {
+    const response = await proxy(request('/houses/abc?tab=quote', session))
+    expect(response.headers.get('x-middleware-request-x-fpa-path')).toBe('/houses/abc?tab=quote')
   })
 
   it('Supabase 주소가 설정돼 있지 않으면 클라이언트를 만들지 않고 통과시킨다', async () => {

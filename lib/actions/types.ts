@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'forbidden' // 권한 없음
   | 'not_found'
   | 'config' // 서버 설정(환경변수) 없음
+  | 'unavailable' // Supabase(로그인·자료 서버)가 응답하지 않음
   | 'house' // 생성기가 집 원본을 거부(작업 5)
   | 'generator' // 생성기 서비스 실패(작업 5)
   | 'internal'

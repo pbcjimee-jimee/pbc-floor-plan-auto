@@ -1,8 +1,7 @@
 import type { Metadata } from 'next'
-import { Brand } from '@/components/brand'
 import { Icon } from '@/components/icons'
-import { LangToggle } from '@/components/lang-toggle'
 import { LoginForm } from '@/components/login-form'
+import { PublicHeader } from '@/components/public-header'
 import { getLang, getMessages } from '@/lib/i18n'
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -17,14 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <header className="border-b border-line bg-[var(--surface-mast)]">
-        <div className="mx-auto flex h-[65px] w-full max-w-[1560px] items-center gap-[clamp(18px,4vw,70px)] px-[clamp(16px,3.4vw,64px)] max-[950px]:px-[18px] max-[735px]:h-[56px] max-[430px]:px-[10px]">
-          <Brand name={t.app.name} />
-          <div className="ml-auto flex items-center">
-            <LangToggle lang={lang} />
-          </div>
-        </div>
-      </header>
+      <PublicHeader name={t.app.name} lang={lang} />
 
       <main className="mx-auto w-full max-w-[1560px] px-[clamp(16px,3.4vw,64px)] py-[clamp(28px,8vh,96px)] max-[950px]:px-[18px] max-[430px]:px-[10px]">
         <section
@@ -59,6 +51,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               invalidInput: t.auth.invalidInput,
               invalidCredentials: t.auth.invalidCredentials,
               notConfigured: t.auth.notConfigured,
+              unavailable: t.auth.unavailable,
               failed: t.auth.failed,
             }}
           />

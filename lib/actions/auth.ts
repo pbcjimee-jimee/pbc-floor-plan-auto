@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { getLang, getMessages } from '@/lib/i18n'
+import { createOutageGuard, isOutageError, isOutageStatus } from '@/lib/supabase/outage'
 import { createClient } from '@/lib/supabase/server'
 import { fail, type Result } from './types'
 
@@ -30,24 +31,33 @@ export async function signIn(_previous: SignInState, formData: FormData): Promis
     return fail('validation', t.invalidInput, fields)
   }
 
+  const guard = createOutageGuard()
   let supabase: Awaited<ReturnType<typeof createClient>>
   try {
-    supabase = await createClient()
+    supabase = await createClient({ fetch: guard.fetch })
   } catch {
     return fail('config', t.notConfigured)
   }
 
   const invalid = () => fail('auth', t.invalidCredentials)
+  // Supabase가 응답하지 않으면 비밀번호가 틀렸다고 하지 않는다.
+  const unavailable = () => fail('unavailable', t.unavailable)
 
   try {
     const { data, error } = await supabase.auth.signInWithPassword(parsed.data)
+    if (error && (isOutageError(error) || guard.isDown())) return unavailable()
     if (error || !data.user) return invalid()
 
-    const { data: profile, error: profileError } = await supabase
-      .from('user_profiles')
-      .select('is_active')
-      .eq('id', data.user.id)
-      .maybeSingle()
+    const {
+      data: profile,
+      error: profileError,
+      status,
+    } = await supabase.from('user_profiles').select('is_active').eq('id', data.user.id).maybeSingle()
+    if (profileError && (isOutageStatus(status) || guard.isDown())) {
+      // 방금 받은 세션 쿠키만 지운다(서버에 로그아웃을 보내도 응답이 없다).
+      await supabase.auth.signOut({ scope: 'local' })
+      return unavailable()
+    }
     if (profileError || !profile?.is_active) {
       await supabase.auth.signOut()
       return invalid()

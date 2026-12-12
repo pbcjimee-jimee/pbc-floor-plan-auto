@@ -27,6 +27,13 @@ const ko = {
     retry: '다시 시도',
     backToHouses: '집 목록으로',
   },
+  // Supabase(로그인·자료 서버)가 응답하지 않을 때의 안내 화면(/unavailable)
+  unavailable: {
+    title: '지금은 서버에 연결할 수 없습니다',
+    body: '자료를 보관하는 서버가 응답하지 않습니다. 서버가 멈췄거나 다시 켜지는 중일 수 있습니다. 1~2분 뒤 다시 시도해 주세요.',
+    kept: '로그인은 그대로 유지됩니다. 계속 이 화면이 보이면 관리자에게 알려 주세요.',
+    retry: '다시 시도',
+  },
   nav: {
     label: '주 메뉴',
     houses: '집 목록',
@@ -52,6 +59,7 @@ const ko = {
     invalidCredentials: '이메일 또는 비밀번호가 맞지 않습니다.',
     notConfigured: '로그인 서버가 설정되지 않았습니다. 관리자에게 알려 주세요.',
     failed: '로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+    unavailable: '지금은 로그인 서버에 연결할 수 없습니다. 1~2분 뒤 다시 시도해 주세요.',
     sessionEnded: '로그인이 끝났습니다. 다시 로그인해 주세요.',
     signedOut: '로그아웃했습니다.',
   },
@@ -645,6 +653,12 @@ const en: Messages = {
     retry: 'Try again',
     backToHouses: 'Back to houses',
   },
+  unavailable: {
+    title: 'Cannot reach the server right now',
+    body: 'The server that stores your data is not responding. It may be paused or restarting. Please try again in a minute or two.',
+    kept: 'You are still signed in. If you keep seeing this page, please tell an administrator.',
+    retry: 'Try again',
+  },
   nav: {
     label: 'Main menu',
     houses: 'Houses',
@@ -669,6 +683,7 @@ const en: Messages = {
     invalidCredentials: 'Incorrect email or password.',
     notConfigured: 'Sign-in is not set up on this server. Please tell an administrator.',
     failed: 'Could not sign in. Please try again shortly.',
+    unavailable: 'The sign-in server is not responding right now. Please try again in a minute or two.',
     sessionEnded: 'Your session has ended. Please sign in again.',
     signedOut: 'You have signed out.',
   },

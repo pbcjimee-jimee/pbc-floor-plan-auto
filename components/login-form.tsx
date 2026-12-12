@@ -14,6 +14,7 @@ export type LoginFormText = {
   invalidInput: string
   invalidCredentials: string
   notConfigured: string
+  unavailable: string
   failed: string
 }
 
@@ -22,6 +23,7 @@ function errorText(code: ErrorCode, t: LoginFormText): string {
   if (code === 'validation') return t.invalidInput
   if (code === 'auth') return t.invalidCredentials
   if (code === 'config') return t.notConfigured
+  if (code === 'unavailable') return t.unavailable
   return t.failed
 }
 
